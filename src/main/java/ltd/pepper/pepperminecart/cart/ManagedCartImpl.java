@@ -49,7 +49,9 @@ final class ManagedCartImpl implements ManagedCart {
         } catch (RuntimeException e) {
             manager.logger().log(Level.WARNING, "矿车 " + minecart.getUniqueId() + " 保存的方块物品已损坏，无法读取", e);
         }
-        return type.nativeBlock(minecart);
+        // 兜底方块同样要交副本：现有实现每次都 new ItemStack，但副本契约不该依赖实现的偶然写法
+        ItemStack nativeBlock = type.nativeBlock(minecart);
+        return nativeBlock == null ? null : nativeBlock.clone();
     }
 
     @Override

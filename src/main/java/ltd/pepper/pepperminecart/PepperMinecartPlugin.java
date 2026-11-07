@@ -23,6 +23,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * PepperMinecart 主类：只负责组装——读取配置、准备领地保护、注册内置矿车类型、启动引擎与监听器、
@@ -30,8 +31,8 @@ import org.bukkit.scheduler.BukkitTask;
  */
 public class PepperMinecartPlugin extends JavaPlugin {
 
-    /** bStats 插件 ID：在 https://bstats.org 注册后替换（0 = 暂不启用统计）。 */
-    private static final int BSTATS_PLUGIN_ID = 0;
+    /** bStats 插件 ID（https://bstats.org/plugin/bukkit/PepperMinecart/21763）。 */
+    private static final int BSTATS_PLUGIN_ID = 21763;
 
     /** 联动尾部观测节奏（tick）：每 1 秒查一次，最多 15 次（约 15 秒）。 */
     private static final long LINKAGE_RECHECK_PERIOD_TICKS = 20L;
@@ -41,6 +42,10 @@ public class PepperMinecartPlugin extends JavaPlugin {
     private ProtectionGateway protection;
     private CartRegistry registry;
     private CartManager carts;
+
+    /** 尾部观测任务与其已尝试次数（未启动时为 null / 0）。 */
+    private @Nullable BukkitTask linkageTask;
+    private int linkageAttempts;
 
     // ---- 供测试使用（非公开 API） ----
 
@@ -100,7 +105,12 @@ public class PepperMinecartPlugin extends JavaPlugin {
         }
 
         if (BSTATS_PLUGIN_ID > 0) {
-            new Metrics(this, BSTATS_PLUGIN_ID);
+            try {
+                new Metrics(this, BSTATS_PLUGIN_ID);
+            } catch (RuntimeException e) {
+                // 统计是可选的旁路：磁盘不可写、配置损坏都不该让插件整个启用失败
+                getLogger().warning("bStats 统计初始化失败，已跳过：" + e);
+            }
         }
         getLogger().info("PepperMinecart v" + getPluginMeta().getVersion() + " 已启用");
     }
@@ -152,16 +162,22 @@ public class PepperMinecartPlugin extends JavaPlugin {
 
     /** 每 {@value #LINKAGE_RECHECK_PERIOD_TICKS} tick 查一次，最多 {@value #LINKAGE_RECHECK_ATTEMPTS} 次；就绪即报一行并停止。 */
     private void trackLateLinkage() {
-        BukkitTask[] task = new BukkitTask[1];
-        int[] attempts = {0};
-        task[0] = getServer().getScheduler().runTaskTimer(this, () -> {
+        linkageTask = getServer().getScheduler().runTaskTimer(this, () -> {
             if (PepperClaimLinkage.ready()) {
                 getLogger().info("[PepperMinecart] 领地保护后端: " + config.protectionBackend()
                         + "；PepperClaim 联动就绪（enable 期尚未装载完成）");
-                task[0].cancel();
-            } else if (++attempts[0] >= LINKAGE_RECHECK_ATTEMPTS) {
-                task[0].cancel();
+                stopLinkageRecheck();
+            } else if (++linkageAttempts >= LINKAGE_RECHECK_ATTEMPTS) {
+                stopLinkageRecheck();
             }
         }, LINKAGE_RECHECK_PERIOD_TICKS, LINKAGE_RECHECK_PERIOD_TICKS);
+    }
+
+    /** 停止尾部观测：任务句柄与计数都留在字段上，避免用数组在闭包里捕获可变状态。 */
+    private void stopLinkageRecheck() {
+        if (linkageTask != null) {
+            linkageTask.cancel();
+            linkageTask = null;
+        }
     }
 }

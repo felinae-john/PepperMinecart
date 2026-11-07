@@ -14,10 +14,6 @@ public class PepperMinecartCommand implements CommandExecutor {
     private final PluginConfig config;
     private final InteractionCooldown cooldown;
 
-    public PepperMinecartCommand(PluginConfig config) {
-        this(config, null);
-    }
-
     public PepperMinecartCommand(PluginConfig config, InteractionCooldown cooldown) {
         this.config = config;
         this.cooldown = cooldown;
@@ -40,9 +36,7 @@ public class PepperMinecartCommand implements CommandExecutor {
         }
         config.reload();
         // /pm reload 后清空交互冷却记录，避免旧配置下的冷却条目残留影响新配置语义
-        if (cooldown != null) {
-            cooldown.clear();
-        }
+        cooldown.clear();
         sender.sendMessage(Component.text("PepperMinecart 配置已热重载"));
         return true;
     }

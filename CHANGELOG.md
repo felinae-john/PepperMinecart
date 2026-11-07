@@ -144,6 +144,15 @@
   过滤效果——真正保护 tick 循环的是上面那条 try/catch。
 - 注册矿车类型时显式校验 id 与材质（`Set.copyOf` 之前判空、拒绝 `minecraft`/`bukkit` 命名空间），
   注销时不再因 id 的命名空间为空而抛异常。
+- **注销类型时只摘掉它自己声明的方块**（`CartRegistry` 的注册记录带上注册时的方块快照）：旧实现用
+  `byBlock.values().removeIf(type -> type == removed.type())` 扫整张表，同一个类型以多个 id 注册时会把
+  别的注册留下的映射一起抹掉；现在逐个 `byBlock.remove(block, type)`，已被别的类型接管的方块原样保留。
+- **`ManagedCart#blockItem` 对兜底方块也返回副本**：`nativeBlock` 的返回值此前直接交给调用方，
+  第三方类型若返回自制实例，调用方改动它会改到该实例本身。内置类型每次都 `new ItemStack`，行为无变化。
+- 内置 bStats 统计启用（插件 ID 21763）：初始化失败只记一行 warning，不影响插件启用。
+- 每 tick 的界面巡检在没有打开界面时直接返回，不再为它复制一份空集合。
+- 测试进程加 `-Dbstats.relocatecheck=false`：测试跑的是未重定位的原始依赖，bStats 启动时的包名自检
+  会让每个用例在 `onEnable` 阶段就抛 `IllegalStateException`。
 
 ### 测试
 - 新增 `tools/interaction-smoke/`：用真实客户端（mineflayer）连进 Paper 1.21.4，按真人操作序列跑 49 项断言，

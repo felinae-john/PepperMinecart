@@ -2,6 +2,8 @@ package ltd.pepper.pepperminecart;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -271,6 +273,41 @@ class CartTypeApiTest extends CartTestSupport {
 
         assertSame(barrels, managed(after).type());
         assertEquals(ContainerCart.ID, managed(before).type().id(), "已有的矿车仍是原来的类型");
+    }
+
+    /** 兜底方块同样走「副本」契约：类型若图省事返回同一个实例，调用方改坏它不能影响矿车。 */
+    @Test
+    void fallbackBlockItemIsACopyOfTheInstancesTheTypeReturns() {
+        ItemStack shared = new ItemStack(Material.POINTED_DRIPSTONE);
+        CartType caching = new CartType() {
+            @Override
+            public NamespacedKey id() {
+                return new NamespacedKey("dripstone", "cached");
+            }
+
+            @Override
+            public Set<Material> blocks() {
+                return Set.of(Material.POINTED_DRIPSTONE);
+            }
+
+            @Override
+            public ItemStack nativeBlock(Minecart minecart) {
+                // 只在打了标记的矿车上兜底：否则这个类型会接管世界里所有原版矿车
+                return minecart.getScoreboardTags().contains("fallback") ? shared : null;
+            }
+        };
+        api.registerCartType(extension, caching);
+        Minecart cart = placeOnNewCart(newPlayer(), Material.POINTED_DRIPSTONE);
+        // 造出“受管但没有保存方块物品”的状态，blockItem() 才会落到类型的兜底值
+        cart.addScoreboardTag("fallback");
+        cart.getPersistentDataContainer().remove(new NamespacedKey("pepperminecart", "item"));
+
+        ItemStack first = managed(cart).blockItem();
+
+        assertNotNull(first);
+        assertNotSame(shared, first, "不能把类型持有的实例直接交出去");
+        first.setAmount(7);
+        assertEquals(1, shared.getAmount(), "改副本不能改到类型持有的那个实例");
     }
 
     private static CartType typeWith(NamespacedKey id, Material block) {

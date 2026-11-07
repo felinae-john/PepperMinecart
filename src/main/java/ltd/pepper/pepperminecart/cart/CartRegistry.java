@@ -25,7 +25,7 @@ public final class CartRegistry {
     private final Map<NamespacedKey, Registration> byId = new LinkedHashMap<>();
     private final Map<Material, CartType> byBlock = new HashMap<>();
 
-    private record Registration(Plugin owner, CartType type) {
+    private record Registration(Plugin owner, CartType type, Set<Material> blocks) {
     }
 
     public CartRegistry(Logger logger) {
@@ -58,7 +58,7 @@ public final class CartRegistry {
             logger.warning("矿车类型 " + id + " 被重新注册，旧类型已替换");
             unregister(id);
         }
-        byId.put(id, new Registration(owner, type));
+        byId.put(id, new Registration(owner, type, Set.copyOf(blocks)));
         for (Material block : blocks) {
             CartType previous = byBlock.put(block, type);
             if (previous != null) {
@@ -70,7 +70,11 @@ public final class CartRegistry {
     public void unregister(@Nullable NamespacedKey id) {
         Registration removed = id == null ? null : byId.remove(id);
         if (removed != null) {
-            byBlock.values().removeIf(type -> type == removed.type());
+            // 只摘掉这次注册自己声明的方块（注册时的快照），不必扫整张 byBlock。
+            // 两参 remove 还会顺带确认该方块此刻仍属于这个类型：已被别人接管就原样留着。
+            for (Material block : removed.blocks()) {
+                byBlock.remove(block, removed.type());
+            }
         }
     }
 

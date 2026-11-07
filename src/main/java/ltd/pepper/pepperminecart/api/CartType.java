@@ -80,6 +80,7 @@ public interface CartType {
     default void onDestroyed(ManagedCart cart, EntityRemoveEvent.Cause cause) {
         ItemStack block = cart.blockItem();
         if (block != null) {
+            // 矿车已经没了，掉落被取消时无处可留，只能尽力而为（不能像其他调用点那样回滚）
             cart.dropItem(block);
         }
     }

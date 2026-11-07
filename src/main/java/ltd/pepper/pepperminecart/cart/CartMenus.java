@@ -87,6 +87,9 @@ public final class CartMenus implements Listener {
 
     /** 每 tick：关闭已经不能再用的界面。 */
     void tick() {
+        if (openMenus.isEmpty()) {
+            return; // 绝大多数 tick 没有打开的界面，别为它复制一份空集合
+        }
         for (OpenMenu menu : List.copyOf(openMenus.values())) {
             if (!menu.player().isOnline()) {
                 forget(menu); // 正常情况下下线时原版已关闭界面；这里只是兜底，保证写回不被漏掉

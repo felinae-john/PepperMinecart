@@ -72,6 +72,10 @@ tasks {
 
     test {
         useJUnitPlatform()
+        // 测试运行的是未 relocate 的原始 bStats 依赖，它启动时会自检包名并抛
+        // "bStats Metrics class has not been relocated correctly!"。产品 jar 里是重定位过的，
+        // 这里用 bStats 自己提供的开关关掉自检，否则每个用例都在 onEnable 阶段就失败。
+        systemProperty("bstats.relocatecheck", "false")
         // BuildArtifactContractTest 断言交付 jar 已生成且包含重定位 bstats
         dependsOn(shadowJar, jar)
     }

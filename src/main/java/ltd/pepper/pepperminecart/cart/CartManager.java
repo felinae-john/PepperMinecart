@@ -208,7 +208,11 @@ public final class CartManager implements PepperMinecartAPI {
             return;
         }
         ItemStack current = player.getInventory().getItemInMainHand();
-        boolean untouched = remainder == null ? current.isEmpty() : current.isSimilar(remainder);
+        // isSimilar 不比较数量：数量也得一致，才说明主手仍是「扣掉一个之后」的那一摞，
+        // 否则别人往这摞里加过东西，按数回写会把多的那部分吞掉
+        boolean untouched = remainder == null
+                ? current.isEmpty()
+                : current.isSimilar(remainder) && current.getAmount() == remainder.getAmount();
         if (untouched) {
             player.getInventory().setItemInMainHand(hand);
             return;

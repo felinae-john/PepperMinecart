@@ -64,7 +64,8 @@ public final class CartListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    // VehicleMoveEvent 不可取消，故不写 ignoreCancelled（写了也没有任何作用）
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onMove(VehicleMoveEvent event) {
         if (event.getVehicle() instanceof Minecart minecart) {
             carts.onMove(minecart);

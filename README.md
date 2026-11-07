@@ -76,6 +76,8 @@ dispenser-cart:
   - **其它领地插件**：`protection-backend` 含 `EVENTS` 时，放置/取下会模拟 `BlockPlaceEvent`/`BlockBreakEvent`
     （并发出矿车语义事件 `CartBlockPlaceEvent`/`CartBlockTakeOffEvent`），被取消即禁止操作。
   - `respect-protection: false` 关闭全部领地判定。
+- 匿名统计用 bStats（插件 ID [21763](https://bstats.org/plugin/bukkit/PepperMinecart/21763)），上报服务器规模与
+  功能使用计数；关闭方式：把 `plugins/bStats/config.yml` 里的 `enabled` 改为 `false`。
 
 ## 扩展指南：新增矿车类型
 
@@ -168,7 +170,6 @@ A：方块只在矿车被真正摧毁时掉落一次；区块卸载、乘客下�
 
 ## 待办与已知限制
 
-- bStats 插件 ID 占位（0 = 关闭），发布前在 [bstats.org](https://bstats.org) 注册后替换 `PepperMinecartPlugin.BSTATS_PLUGIN_ID`。
 - 熔炉取下为普通熔炉物品（熔炉矿车的燃料不保留）；放上带内容的熔炉时内容掉在原地（熔炉矿车没有库存）。
 - 命令方块的连锁/循环类型只是物品上保留，矿车按普通命令矿车运行（原版只有一种命令矿车）。
 - 原版特殊矿车被打坏时按原版掉落“箱子矿车”等物品，放上时那个箱子物品的自定义名不会保留在其中。

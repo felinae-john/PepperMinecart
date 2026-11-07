@@ -15,7 +15,8 @@
 
 - Java 21，Gradle Kotlin DSL，`io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT`；
 - 测试：JUnit 5 + MockBukkit；
-- 产物由 Shadow 打包，relocate `org.bstats`；
+- 产物由 Shadow 打包，relocate `org.bstats`（测试跑的是未重定位的原始依赖，故 `test` 任务带
+  `-Dbstats.relocatecheck=false` 关掉它启动时的包名自检）；
 - 前置库 PepperLib（`ltd.pepper:pepper-lib`，版本见 `gradle.properties`）从 `mavenLocal()` 解析。
 
 ```bash
