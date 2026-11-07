@@ -75,18 +75,6 @@ JAVA_HOME=/path/to/jdk-21 ./gradlew clean build
 用 `World#spawn` 的预处理回调生成新实体（位置、速度、名字、记分板标签、全部 PDC 在加入世界前就设好），
 再清掉旧实体的插件数据与库存后移除——旧实体的移除不会被当成摧毁，原版也不会把库存撒出来。
 
-### 4.7 每 tick 循环的按需启停（`CartManager#refreshTickTask`）
-
-`onTick` 与界面巡检共用一条 repeating task，但两者需求不同，启动条件因此是「或」而不是「与」：
-
-- **有打开的界面** → 必须跑。`stillValid` 只在 tick 里检查，停了就再也不会关（界面物品写回也随之丢失）；
-- **有受管矿车，且确有类型覆写 `onTick`** → 要跑。内置 6 个类型一个都没覆写，所以默认服务器整局都不启动这条任务。
-
-「有没有覆写」用反射判定（`getClass().getMethod("onTick", ManagedCart.class).getDeclaringClass() != CartType.class`），
-按类缓存一次；`getMethod` 会挑最具体的实现，匿名类与 lambda 生成的类也能识别，`NoSuchMethodException` 时按「有覆写」保守处理。
-条件在 `track`/`untrack`、开界面（`CartMenus#onOpen` 回调）、注册/注销类型、插件禁用以及每次 tick 末尾重新评估——
-最后一次评估负责让「界面关完、矿车全没了」的循环自己停下来。
-
 ## 5. 内置类型速览
 
 | 类型（id） | 方块 | 实现要点 |

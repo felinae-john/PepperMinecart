@@ -151,21 +151,10 @@
   第三方类型若返回自制实例，调用方改动它会改到该实例本身。内置类型每次都 `new ItemStack`，行为无变化。
 - 内置 bStats 统计启用（插件 ID 21763）：初始化失败只记一行 warning，不影响插件启用。
 - 每 tick 的界面巡检在没有打开界面时直接返回，不再为它复制一份空集合。
-- **tick 循环改为按需启停**（`CartManager#refreshTickTask`）：此前无条件起一条周期 1 tick 的任务，
-  内置 6 个类型却一个都没覆写 `onTick`，等于整局空转。现在只在「有打开的界面」或
-  「有受管矿车且确有类型覆写 `onTick`」时运行，条件消失（界面关完、矿车取空）后自行取消；
-  注销类型、插件禁用、新矿车上岗都会重新评估，停下的循环也能被后来的矿车或界面重新叫起来。
-  判定「有没有覆写」用反射（`getMethod("onTick", ManagedCart.class).getDeclaringClass() != CartType.class`）并按类缓存。
 - 测试进程加 `-Dbstats.relocatecheck=false`：测试跑的是未重定位的原始依赖，bStats 启动时的包名自检
   会让每个用例在 `onEnable` 阶段就抛 `IllegalStateException`。
 
 ### 测试
-- 新增 `CartMenuTest#theMenuPatrolRunsEvenWhenNoTypeOverridesOnTick`：没有类型覆写 `onTick` 时
-  界面巡检也必须照常跑（挪矿车而不是挪玩家——玩家自己传送可能顺手关掉界面，测不到巡检）。
-- 新增 `CartTypeApiTest#tickingStopsWhenNoCartIsLeftAndResumesForLaterCarts`：取下方块后循环停下，
-  重新放上同一辆车又能被叫起来；两个方向都反向验证过（改坏实现时对应用例变红）。
-- 加固 `RobustnessTest#unreadableCartTypeIdFallsBackToTheDefaultType` 与 `#unreadableBlockItemDoesNotBreakTheCart`：
-  补放一辆覆写 `onTick` 的矿车并断言它确实在 tick——按需启停之后，这两处原先的 `performTicks` 会变成空跑。
 - 新增 `tools/interaction-smoke/`：用真实客户端（mineflayer）连进 Paper 1.21.4，按真人操作序列跑 49 项断言，
   覆盖铺轨放矿车、潜行右键装/取方块、工作站开界面、容器塞取内容与取下再装回、领地保护拒绝、原版箱/漏斗/熔炉矿车
   的来回转换、铁砧界面、发射器压激活铁轨弹出、以及「交付被别的插件取消」时矿车保持原样（附放开掉落的对照组）。

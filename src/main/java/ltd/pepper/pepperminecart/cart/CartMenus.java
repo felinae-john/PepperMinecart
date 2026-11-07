@@ -31,8 +31,6 @@ public final class CartMenus implements Listener {
     private static final double MAX_DISTANCE_SQUARED = 8.0 * 8.0;
 
     private final Map<UUID, OpenMenu> openMenus = new HashMap<>();
-    /** 打开界面时要通知谁：tick 循环可能正停着，界面一开就得把它叫醒。 */
-    private @Nullable Runnable wakeUp;
 
     private record OpenMenu(Player player, Minecart cart, NamespacedKey type, InventoryView view,
                             @Nullable Runnable onClose) {
@@ -49,11 +47,6 @@ public final class CartMenus implements Listener {
                 onClose.run();
             }
         }
-    }
-
-    /** 登记“有界面打开后要做的事”（一般用来启动 tick 循环）。 */
-    void onOpen(Runnable wakeUp) {
-        this.wakeUp = wakeUp;
     }
 
     @Nullable InventoryView openMenu(Player player, Minecart cart, NamespacedKey type,
@@ -80,15 +73,7 @@ public final class CartMenus implements Listener {
             return null;
         }
         openMenus.put(player.getUniqueId(), new OpenMenu(player, cart, type, view, onClose));
-        if (wakeUp != null) {
-            wakeUp.run(); // 开界面后巡检必须跑起来，否则走远、矿车消失时界面不会关
-        }
         return view;
-    }
-
-    /** 当前是否有界面需要巡检（tick 循环据此决定要不要空转）。 */
-    boolean isEmpty() {
-        return openMenus.isEmpty();
     }
 
     /** 关闭某辆矿车的全部界面（方块即将取下或矿车被摧毁时）：界面中的改动先于后续流程写回。 */

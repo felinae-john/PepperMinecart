@@ -53,10 +53,7 @@ public final class CartManager implements PepperMinecartAPI {
 
     /** 已加载的受管矿车，只用来分发 {@link CartType#onTick}。 */
     private final Map<UUID, Minecart> loadedCarts = new HashMap<>();
-    /** 哪些类的 {@code onTick} 是覆写的：没覆写就没什么可分发，循环也就不必空转。 */
-    private final Map<Class<?>, Boolean> ticksOverridden = new HashMap<>();
     private @Nullable BukkitTask tickTask;
-    private boolean started;
 
     public CartManager(Plugin plugin, PluginConfig config, CartRegistry registry, CartMenus menus,
                        ProtectionGateway protection, InteractionCooldown cooldown, CartType defaultType) {
@@ -73,76 +70,15 @@ public final class CartManager implements PepperMinecartAPI {
         for (World world : plugin.getServer().getWorlds()) {
             world.getEntitiesByClass(Minecart.class).forEach(this::trackIfManaged);
         }
-        started = true;
-        menus.onOpen(this::wakeUp);
-        refreshTickTask();
+        tickTask = plugin.getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
     public void shutdown() {
-        started = false;
-        stopTickTask();
-        menus.closeEverything();
-        loadedCarts.clear();
-    }
-
-    // ---- tick 循环的按需启停 ----
-
-    /**
-     * 只有真的用得上时才需要每 tick 的任务：
-     *
-     * <ul>
-     *   <li>有打开的界面：巡检与 {@code onTick} 无关，必须一直跑，否则走远、矿车消失时界面不会关；</li>
-     *   <li>有受管矿车，并且真有类型覆写了 {@link CartType#onTick}：内置类型一个都没覆写，
-     *       绝大多数服务器整局都不必空转一条 20 TPS 的任务。</li>
-     * </ul>
-     */
-    private void refreshTickTask() {
-        boolean needed = started && (!menus.isEmpty() || (!loadedCarts.isEmpty() && anyTickOverride()));
-        if (needed == (tickTask != null)) {
-            return;
-        }
-        if (needed) {
-            tickTask = plugin.getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
-        } else {
-            stopTickTask();
-        }
-    }
-
-    private void stopTickTask() {
         if (tickTask != null) {
             tickTask.cancel();
-            tickTask = null;
         }
-    }
-
-    /** 有人开始等界面关闭时调用：把可能停着的循环叫起来。 */
-    private void wakeUp() {
-        refreshTickTask();
-    }
-
-    /** 已注册的类型里是否有覆写 {@code onTick} 的；结果按类缓存，反射只做一次。 */
-    private boolean anyTickOverride() {
-        for (CartType type : registry.all()) {
-            if (ticksOverridden.computeIfAbsent(type.getClass(), CartManager::overridesTick)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 判断这个类是否自己实现了 {@code onTick}。
-     *
-     * <p>用 {@code getMethod} 而不是直接看接口默认实现：反射会走到最具体的那个方法，
-     * 匿名类、lambda 生成的类也能识别。名字写错会抛 {@link NoSuchMethodException}，
-     * 那时按「有覆写」处理（宁可多跑一条任务，也不能漏掉扩展的行为）。</p>
-     */
-    private static boolean overridesTick(Class<?> typeClass) {
-        try {
-            return typeClass.getMethod("onTick", ManagedCart.class).getDeclaringClass() != CartType.class;
-        } catch (NoSuchMethodException e) {
-            return true;
-        }
+        menus.closeEverything();
+        loadedCarts.clear();
     }
 
     // ---- 查找 ----
@@ -526,15 +462,11 @@ public final class CartManager implements PepperMinecartAPI {
     }
 
     void track(Minecart minecart) {
-        if (loadedCarts.put(minecart.getUniqueId(), minecart) == null) {
-            refreshTickTask(); // 从「没有矿车」变成「有矿车」时才可能要把循环叫起来
-        }
+        loadedCarts.put(minecart.getUniqueId(), minecart);
     }
 
     void untrack(Minecart minecart) {
-        if (loadedCarts.remove(minecart.getUniqueId(), minecart)) {
-            refreshTickTask();
-        }
+        loadedCarts.remove(minecart.getUniqueId(), minecart);
     }
 
     private void tick() {
@@ -560,8 +492,6 @@ public final class CartManager implements PepperMinecartAPI {
                 plugin.getLogger().log(Level.WARNING, "矿车类型 " + cart.type().id() + " 的 onTick 出错", e);
             }
         }
-        // 界面关完了、矿车也没了就该停下来：条件判断很便宜，比多跑一整个 tick 划算
-        refreshTickTask();
     }
 
     void onMove(Minecart minecart) {
@@ -578,7 +508,6 @@ public final class CartManager implements PepperMinecartAPI {
 
     void onPluginDisabled(Plugin disabled) {
         registry.unregisterAll(disabled);
-        refreshTickTask();
     }
 
     // ---- 供 ManagedCartImpl 使用 ----
@@ -605,7 +534,6 @@ public final class CartManager implements PepperMinecartAPI {
             throw new IllegalArgumentException("命名空间 pepperminecart 保留给内置类型: " + type.id());
         }
         registry.register(owner, type);
-        refreshTickTask(); // 新类型可能覆写了 onTick，循环要因此起来
     }
 
     @Override
@@ -615,7 +543,6 @@ public final class CartManager implements PepperMinecartAPI {
             throw new IllegalArgumentException("内置矿车类型不可注销: " + id);
         }
         registry.unregister(id);
-        refreshTickTask();
     }
 
     @Override

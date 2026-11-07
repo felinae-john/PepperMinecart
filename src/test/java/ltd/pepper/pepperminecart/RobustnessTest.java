@@ -42,9 +42,6 @@ class RobustnessTest extends CartTestSupport {
 
     @Test
     void unreadableCartTypeIdFallsBackToTheDefaultType() {
-        AtomicInteger healthyTicks = new AtomicInteger();
-        // 注册一个覆写 onTick 的类型：否则循环按需启停后根本不会跑，这个用例就成了空跑
-        api.registerCartType(plugin, new CountingTickCart(healthyTicks));
         PlayerMock player = newPlayer();
         Minecart cart = placeOnNewCart(player, Material.GRINDSTONE);
         cart.getPersistentDataContainer().set(TYPE_KEY, PersistentDataType.STRING, "too:many:parts:here");
@@ -62,17 +59,10 @@ class RobustnessTest extends CartTestSupport {
         PlayerMock player = newPlayer();
         Minecart cart = placeOnNewCart(player, Material.GRINDSTONE);
         cart.getPersistentDataContainer().set(ITEM_KEY, PersistentDataType.BYTE_ARRAY, new byte[] {1, 2, 3, 4});
-        // 另放一辆会 tick 的车：循环按需启停后，没有覆写 onTick 的类型时它根本不会跑
-        AtomicInteger healthyTicks = new AtomicInteger();
-        api.registerCartType(plugin, new CountingTickCart(healthyTicks));
-        RideableMinecart ticking = spawnCart();
-        player.getInventory().setItemInMainHand(new ItemStack(Material.SPONGE));
-        assertTrue(sneakRightClick(player, ticking).isCancelled());
 
         assertNotNull(managed(cart));
         assertDoesNotThrow(() -> managed(cart).blockType(), "损坏的方块物品读不出来时只能记日志，不能抛给调用方");
         assertDoesNotThrow(() -> server.getScheduler().performTicks(2));
-        assertTrue(healthyTicks.get() > 0, "坏数据不影响循环本身");
         assertTrue(cart.isValid(), "一辆车的坏数据不该让它自己被移除，更不该影响别的车");
     }
 

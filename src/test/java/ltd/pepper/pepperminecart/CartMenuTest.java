@@ -3,7 +3,6 @@ package ltd.pepper.pepperminecart;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,20 +54,6 @@ class CartMenuTest extends CartTestSupport {
 
         assertNotSame(menu, player.getOpenInventory().getTopInventory());
         assertEquals(1, closeCalls.get(), "关闭回调恰好一次");
-    }
-
-    /** 巡检与 onTick 无关：没有类型覆写 onTick 时，界面也必须照常被 tick 关掉。 */
-    @Test
-    void theMenuPatrolRunsEvenWhenNoTypeOverridesOnTick() {
-        openMenuOnStoneCart();
-        assertNull(api.getCartTypeForBlock(Material.STONE), "石头上没有注册任何类型，也就没人覆写 onTick");
-
-        // 挪矿车而不是挪玩家：玩家自己传送可能顺手关掉界面，那样就测不到巡检了
-        cart.teleport(new Location(world, 30, 64, 0));
-        server.getScheduler().performOneTick();
-
-        assertNotSame(menu, player.getOpenInventory().getTopInventory());
-        assertEquals(1, closeCalls.get(), "巡检必须靠自己的循环跑起来");
     }
 
     @Test
