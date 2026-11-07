@@ -32,7 +32,7 @@ class AnvilCartTest extends TypeTestSupport {
     private InventoryView view;
 
     private AnvilCart anvil(Map<String, Object> config) {
-        return new AnvilCart(TestConfigs.with(config));
+        return new AnvilCart(TestConfigs.with(config), logger);
     }
 
     private InMemoryCart openAnvilCart(AnvilCart type, Material anvilBlock) {

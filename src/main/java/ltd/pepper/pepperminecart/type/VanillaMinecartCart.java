@@ -2,10 +2,10 @@ package ltd.pepper.pepperminecart.type;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.logging.Logger;
 import ltd.pepper.pepperminecart.api.CartType;
 import ltd.pepper.pepperminecart.api.ManagedCart;
 import ltd.pepper.pepperminecart.config.PluginConfig;
-import org.bukkit.Bukkit;
 import org.bukkit.GameRule;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -56,9 +56,11 @@ public final class VanillaMinecartCart implements CartType {
     );
 
     private final PluginConfig config;
+    private final Logger logger;
 
-    public VanillaMinecartCart(PluginConfig config) {
+    public VanillaMinecartCart(PluginConfig config, Logger logger) {
         this.config = config;
+        this.logger = logger;
     }
 
     @Override
@@ -161,7 +163,7 @@ public final class VanillaMinecartCart implements CartType {
         if (minecart instanceof InventoryHolder holder) {
             for (ItemStack content : BlockItems.nonEmpty(holder.getInventory().getContents())) {
                 if (!cart.dropItem(content)) {
-                    Bukkit.getLogger().warning("矿车 " + minecart.getUniqueId() + " 被摧毁时内容物掉落被取消，"
+                    logger.warning("矿车 " + minecart.getUniqueId() + " 被摧毁时内容物掉落被取消，"
                             + content.getType() + " x" + content.getAmount() + " 已丢失");
                 }
             }
@@ -169,13 +171,13 @@ public final class VanillaMinecartCart implements CartType {
         }
         ItemStack block = withCartState(cart);
         if (block != null && !cart.dropItem(block)) {
-            Bukkit.getLogger().warning("矿车 " + minecart.getUniqueId() + " 被摧毁时方块掉落被取消，"
+            logger.warning("矿车 " + minecart.getUniqueId() + " 被摧毁时方块掉落被取消，"
                     + block.getType() + " x" + block.getAmount() + " 已丢失");
         }
     }
 
     /** 方块物品加上矿车当前的状态：箱子/漏斗矿车的内容、命令矿车的命令。 */
-    private static @Nullable ItemStack withCartState(ManagedCart cart) {
+    private @Nullable ItemStack withCartState(ManagedCart cart) {
         ItemStack block = cart.blockItem();
         if (block == null) {
             return null;
@@ -198,7 +200,7 @@ public final class VanillaMinecartCart implements CartType {
      * <p>同一个槽位两边都有东西时以矿车里的为准——内置的原版矿车不可能出现这种情况（方块物品
      * 与实体库存同尺寸、同槽位），这是给自定义类型留的余地，所以只记一条日志，不做腾挪。</p>
      */
-    private static ItemStack[] mergeContents(ItemStack[] kept, ItemStack[] live) {
+    private ItemStack[] mergeContents(ItemStack[] kept, ItemStack[] live) {
         int size = Math.max(kept.length, live.length);
         ItemStack[] merged = new ItemStack[size];
         for (int slot = 0; slot < size; slot++) {
@@ -207,7 +209,7 @@ public final class VanillaMinecartCart implements CartType {
             boolean cartHas = fromCart != null && !fromCart.isEmpty();
             merged[slot] = cartHas ? fromCart : fromBlock;
             if (cartHas && fromBlock != null && !fromBlock.isEmpty() && !fromBlock.isSimilar(fromCart)) {
-                Bukkit.getLogger().warning("原版矿车取下时槽位 " + slot + " 两边都有东西，以矿车里的为准："
+                logger.warning("原版矿车取下时槽位 " + slot + " 两边都有东西，以矿车里的为准："
                         + fromBlock.getType() + " ×" + fromBlock.getAmount());
             }
         }

@@ -4,10 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ltd.pepper.pepperminecart.protection.ProtectionBackend;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import ltd.pepper.pepperminecart.protection.ProtectionBackend;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 

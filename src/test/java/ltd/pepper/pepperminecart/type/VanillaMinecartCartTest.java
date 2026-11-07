@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 /** 方块与原版矿车之间的内容搬运（端到端流程见 VanillaMinecartTest）。 */
 class VanillaMinecartCartTest extends TypeTestSupport {
 
-    private final VanillaMinecartCart type = new VanillaMinecartCart(TestConfigs.defaults());
+    private final VanillaMinecartCart type = new VanillaMinecartCart(TestConfigs.defaults(), logger);
 
     @Test
     void chestContentsMoveIntoTheChestMinecart() {

@@ -3,6 +3,7 @@ package ltd.pepper.pepperminecart.type;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Logger;
 import java.util.stream.IntStream;
 import ltd.pepper.pepperminecart.api.ManagedCart;
 import ltd.pepper.pepperminecart.config.PluginConfig;
@@ -15,6 +16,7 @@ import org.bukkit.SoundCategory;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.RedstoneRail;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Minecart;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -33,11 +35,13 @@ public final class DispenserCart extends ContainerCart {
 
     private final PluginConfig config;
     private final ProtectionGateway protection;
+    private final Logger logger;
 
-    public DispenserCart(PluginConfig config, ProtectionGateway protection) {
+    public DispenserCart(PluginConfig config, ProtectionGateway protection, Logger logger) {
         super(ID, Set.of(Material.DISPENSER), config);
         this.config = config;
         this.protection = protection;
+        this.logger = logger;
     }
 
     @Override
@@ -98,12 +102,12 @@ public final class DispenserCart extends ContainerCart {
         // 先扣库存再弹出：dropItem 会同步触发 ItemSpawnEvent，扣减与弹出之间若让外部监听器插进来，
         // 就可能出现“东西弹出去了却没扣掉”的复制。弹出失败（被取消）时再把刚扣掉的还回去
         inventory.setItem(slot, stack.getAmount() > 1 ? stack.asQuantity(stack.getAmount() - 1) : null);
-        org.bukkit.entity.Item ejected;
+        Item ejected;
         try {
             ejected = minecart.getWorld().dropItem(from, stack.asOne(), item -> item.setVelocity(velocity));
         } catch (RuntimeException e) {
             inventory.setItem(slot, stack); // 弹出本身出错：把刚扣掉的那一件还回去，别弄丢
-            org.bukkit.Bukkit.getLogger().warning("发射器矿车 " + minecart.getUniqueId() + " 弹射物品时出错，已保留库存");
+            logger.warning("发射器矿车 " + minecart.getUniqueId() + " 弹射物品时出错，已保留库存");
             return false;
         }
         if (ejected == null || !ejected.isValid()) {

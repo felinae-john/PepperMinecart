@@ -80,13 +80,13 @@ public class PepperMinecartPlugin extends JavaPlugin {
         this.carts = new CartManager(this, config, registry, menus, protection, cooldown, plainBlock);
 
         // 内置矿车类型：与扩展插件注册的类型走完全相同的接口
-        AnvilCart anvil = new AnvilCart(config);
+        AnvilCart anvil = new AnvilCart(config, getLogger());
         registry.register(this, plainBlock);
         registry.register(this, new WorkstationCart());
         registry.register(this, anvil);
         registry.register(this, new ContainerCart(config));
-        registry.register(this, new DispenserCart(config, protection));
-        registry.register(this, new VanillaMinecartCart(config));
+        registry.register(this, new DispenserCart(config, protection, getLogger()));
+        registry.register(this, new VanillaMinecartCart(config, getLogger()));
 
         registerListeners(new CartListener(carts), menus, cooldown, anvil);
         getServer().getServicesManager().register(PepperMinecartAPI.class, carts, this, ServicePriority.Normal);

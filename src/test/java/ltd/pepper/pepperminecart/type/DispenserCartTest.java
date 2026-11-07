@@ -51,7 +51,7 @@ class DispenserCartTest extends TypeTestSupport {
         ClaimProtection allowAll = new FakeProtection();
         ProtectionGateway gateway = new ProtectionGateway(() -> respectProtection, () -> ProtectionBackend.BOTH,
                 allowAll, claims);
-        return new DispenserCart(TestConfigs.defaults(), gateway);
+        return new DispenserCart(TestConfigs.defaults(), gateway, logger);
     }
 
     private InMemoryCart loadedDispenserOnRail(DispenserCart type, boolean powered, ItemStack... contents) {

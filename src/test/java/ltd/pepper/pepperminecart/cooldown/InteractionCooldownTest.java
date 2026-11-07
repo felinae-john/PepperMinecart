@@ -3,9 +3,9 @@ package ltd.pepper.pepperminecart.cooldown;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ltd.pepper.pepperminecart.config.PluginConfig;
 import java.lang.reflect.Proxy;
 import java.util.UUID;
+import ltd.pepper.pepperminecart.config.PluginConfig;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;

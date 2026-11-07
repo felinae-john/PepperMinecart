@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Logger;
 import ltd.pepper.pepperminecart.api.CartType;
 import ltd.pepper.pepperminecart.api.ManagedCart;
 import ltd.pepper.pepperminecart.config.PluginConfig;
@@ -39,13 +40,15 @@ public final class AnvilCart implements CartType, Listener {
     public static final NamespacedKey ID = new NamespacedKey("pepperminecart", "anvil");
 
     private final PluginConfig config;
+    private final Logger logger;
     /** 玩家 → 他正在使用的铁砧矿车。 */
     private final Map<UUID, ManagedCart> openAnvils = new HashMap<>();
     /** 玩家最近一次点击结果槽的 tick。 */
     private final Map<UUID, Integer> resultClickTicks = new HashMap<>();
 
-    public AnvilCart(PluginConfig config) {
+    public AnvilCart(PluginConfig config, Logger logger) {
         this.config = config;
+        this.logger = logger;
     }
 
     @Override
@@ -130,7 +133,7 @@ public final class AnvilCart implements CartType, Listener {
             var dropped = location.getWorld().dropItemNaturally(location, anvil);
             if (dropped == null || !dropped.isValid()) {
                 // 掉落被其他插件取消：保留铁砧，否则物品会直接消失
-                Bukkit.getLogger().warning("铁砧矿车 " + cart.minecart().getUniqueId() + " 报废后的掉落被其他插件取消，已取消报废");
+                logger.warning("铁砧矿车 " + cart.minecart().getUniqueId() + " 报废后的掉落被其他插件取消，已取消报废");
                 return;
             }
         }

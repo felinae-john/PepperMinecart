@@ -1,9 +1,9 @@
 package ltd.pepper.pepperminecart.cooldown;
 
-import ltd.pepper.pepperminecart.config.PluginConfig;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import ltd.pepper.pepperminecart.config.PluginConfig;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;

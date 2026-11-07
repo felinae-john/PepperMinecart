@@ -1,6 +1,7 @@
 package ltd.pepper.pepperminecart.type;
 
 import java.util.Arrays;
+import java.util.logging.Logger;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Container;
@@ -19,6 +20,8 @@ abstract class TypeTestSupport {
 
     protected ServerMock server;
     protected WorldMock world;
+    /** 类型写日志时用的日志器：测试里挂在 JUL 默认根上就够了，断言不依赖它。 */
+    protected final Logger logger = Logger.getLogger("PepperMinecartTypeTest");
 
     @BeforeEach
     void startServer() {

@@ -266,7 +266,7 @@ public final class CartManager implements PepperMinecartAPI {
         } catch (RuntimeException e) {
             // 取下回调抛异常时不能再往下走：类型可能只做了一半（清空库存、换过实体），
             // 但矿车与它保存的方块物品都还在，保持原样比继续交付安全
-            plugin.getLogger().log(java.util.logging.Level.WARNING,
+            plugin.getLogger().log(Level.WARNING,
                     "矿车 " + minecart.getUniqueId() + " 的取下回调抛出异常，已保持原样", e);
             player.sendMessage("取下矿车方块时出错，矿车保持原样");
             return true;
@@ -283,7 +283,7 @@ public final class CartManager implements PepperMinecartAPI {
         } catch (RuntimeException e) {
             // 交付本身出错时方块还在手上，整份放回矿车，别丢
             cart.setBlockItem(block);
-            plugin.getLogger().log(java.util.logging.Level.WARNING,
+            plugin.getLogger().log(Level.WARNING,
                     "矿车 " + minecart.getUniqueId() + " 的取下交付抛出异常，方块已放回矿车", e);
             player.sendMessage("交付矿车方块时出错，方块已放回矿车");
             return true;
