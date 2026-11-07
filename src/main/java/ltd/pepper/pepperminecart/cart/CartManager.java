@@ -373,13 +373,17 @@ public final class CartManager implements PepperMinecartAPI {
                 created.setDisplayBlockData(old.getDisplayBlockData());
                 created.setDisplayBlockOffset(old.getDisplayBlockOffset());
             }
-            old.getPersistentDataContainer().copyTo(created.getPersistentDataContainer(), true);
+            // 插件数据不在这里复制：生成可能被别的插件取消，而那时实体已经进了世界，
+            // 带着 cart-type 被丢弃就会被当成“摧毁”把方块掉出来（旧车上那份还在，等于复制）。
+            // 等确认新实体确实留下了再复制。
         });
         if (!replacement.isValid()) {
             // 生成被其他插件取消时实体已经被丢弃，这里没有可清理的东西
             throw new IllegalStateException("无法生成 " + minecartClass.getSimpleName() + "（可能被其他插件取消）");
         }
         try {
+            // 数据要跟着实体走：没有它新实体既不受管、也读不出方块物品
+            old.getPersistentDataContainer().copyTo(replacement.getPersistentDataContainer(), true);
             for (Entity passenger : passengers) {
                 // 必须先让乘客离开旧车：旧实体被移除时会把仍在它名下的乘客一并甩下，
                 // 直接 addPassenger 会让乘客同时挂在两辆车上，随后被旧车的清理顺手摘掉。
@@ -405,6 +409,9 @@ public final class CartManager implements PepperMinecartAPI {
                     passenger.teleport(old.getLocation());
                 }
             }
+            // 新实体已经带上插件数据了：必须先清掉再移除，否则它的移除事件会被当成“摧毁”，
+            // 把方块掉出来一份，而旧车上的那一份还在（复制）
+            CartData.clear(replacement, typeNamespace);
             replacement.remove();
             throw e;
         }

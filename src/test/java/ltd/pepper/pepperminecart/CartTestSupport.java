@@ -16,10 +16,13 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.RideableMinecart;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.entity.EntityRemoveEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -137,6 +140,37 @@ abstract class CartTestSupport {
                 }
             }
         }, MockBukkit.createMockPlugin("no-drops"));
+    }
+
+    /**
+     * 模拟「生成被别的插件取消」：矿车实体照样进世界，但立刻被丢弃。
+     * 与真实 Paper 一致，被取消的生成同样会触发 {@link EntityRemoveEvent}，
+     * 所以这条路径能走通「摧毁 -> 掉落方块」的逻辑。
+     *
+     * @return 取消该拦截的句柄，用来模拟「后来那个插件不再拦了」
+     */
+    protected Runnable cancelMinecartSpawns() {
+        Listener listener = new Listener() {
+            @EventHandler
+            public void onSpawn(EntitySpawnEvent event) {
+                if (event.getEntity() instanceof Minecart) {
+                    event.setCancelled(true);
+                }
+            }
+        };
+        server.getPluginManager().registerEvents(listener, MockBukkit.createMockPlugin("no-minecart-spawns"));
+        return () -> HandlerList.unregisterAll(listener);
+    }
+
+    /** 统计背包（不限于玩家背包，也可以是矿车、箱子里的库存）里某种物品的总数。 */
+    protected int countInInventory(Inventory inventory, Material material) {
+        int total = 0;
+        for (ItemStack item : inventory.getContents()) {
+            if (item != null && item.getType() == material) {
+                total += item.getAmount();
+            }
+        }
+        return total;
     }
 
     protected List<ItemStack> droppedItems(Material material) {

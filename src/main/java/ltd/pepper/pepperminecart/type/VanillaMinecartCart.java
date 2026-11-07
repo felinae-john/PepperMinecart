@@ -126,15 +126,22 @@ public final class VanillaMinecartCart implements CartType {
         if (block == null) {
             return null;
         }
-        // 先把内容物落进矿车的方块物品：清库存与换实体都可能出问题（换实体要过别的插件的事件），
-        // 落盘之后再动手，任何一步失败都不会让箱子/漏斗里的东西只存在于这个局部变量里
-        cart.setBlockItem(block);
-        if (cart.minecart() instanceof InventoryHolder holder) {
-            holder.getInventory().clear(); // 内容已经装进方块物品
-        }
+        // 先换实体，成功之后再落盘：换实体要过别的插件的生成与挂载事件，随时可能被取消。
+        // 那时旧车必须原样留着——如果先把库存搬进方块物品、清空实体，再把方块物品写进 PDC，
+        // 换实体一失败就会出现「库存已空、内容只在 PDC 里」的半成品；这种车再被摧毁时
+        // onDestroyed 会按「原版会掉」直接返回，PDC 里的内容就跟着实体一起没了。
+        Inventory oldInventory = cart.minecart() instanceof InventoryHolder holder ? holder.getInventory() : null;
         if (!(cart.minecart() instanceof RideableMinecart)) {
             cart.convertTo(RideableMinecart.class);
         }
+        // 换实体成功后才清旧库存：换实体时互换的实体已经不在了，但库存对象还在，
+        // 不清空的话原版移除实体时会把内容再撒一份，和方块物品里的那份重复（复制）。
+        // 放在失败点之后清，转换被取消时库存仍原样留在旧车里。
+        if (oldInventory != null) {
+            oldInventory.clear();
+        }
+        // 内容这时只在这份方块物品里，必须写进（换过实体后就是新实体的）PDC
+        cart.setBlockItem(block);
         return block;
     }
 

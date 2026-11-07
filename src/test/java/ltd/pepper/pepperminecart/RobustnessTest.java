@@ -133,6 +133,27 @@ class RobustnessTest extends CartTestSupport {
         assertNotNull(api.getCart(cart), "旧矿车仍然是受管的");
         assertEquals(1, cart.getPassengers().size(), "乘客要被还回旧车，不能留在原地");
         assertSame(rider, cart.getPassengers().get(0));
+        assertTrue(droppedItems(Material.OAK_STAIRS).isEmpty(),
+                "被丢弃的新实体不能把方块掉出来：旧车上那一份还在，掉一份就是复制");
+        assertTrue(showsBlock(cart), "方块仍显示在旧矿车上");
+    }
+
+    @Test
+    void cancelledConversionDoesNotDropTheBlockItWasCarrying() {
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.OAK_STAIRS);
+        // 生成被别的插件取消：新实体照样进世界，随后被丢弃并触发 EntityRemoveEvent
+        cancelMinecartSpawns();
+
+        assertThrows(IllegalStateException.class, () -> managed(cart).convertTo(HopperMinecart.class),
+                "生成被取消就该中止转换");
+
+        assertTrue(droppedItems(Material.OAK_STAIRS).isEmpty(),
+                "被丢弃的新实体不能把方块掉出来：旧车上那一份还在，掉一份就是复制");
+        assertTrue(cart.isValid(), "旧矿车必须还在");
+        assertNotNull(api.getCart(cart), "旧矿车仍然是受管的");
+        assertTrue(showsBlock(cart), "方块仍显示在旧矿车上");
+        assertEquals(0, countInInventory(player, Material.OAK_STAIRS), "没有凭空给出方块");
     }
 
     @Test
