@@ -107,6 +107,27 @@ class CartTypeApiTest extends CartTestSupport {
         assertEquals(3, type.ticks.get());
     }
 
+    /** tick 循环按需启停：全部矿车消失后要停，之后再有矿车还得能自己起来。 */
+    @Test
+    void tickingStopsWhenNoCartIsLeftAndResumesForLaterCarts() {
+        DripstoneCart type = new DripstoneCart();
+        api.registerCartType(extension, type);
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.POINTED_DRIPSTONE);
+
+        server.getScheduler().performTicks(2);
+        assertEquals(2, type.ticks.get());
+
+        sneakRightClick(player, cart); // 取下：这辆车不再受管
+        server.getScheduler().performTicks(2);
+        assertEquals(2, type.ticks.get(), "没有受管矿车时循环应当停下");
+
+        player.getInventory().setItemInMainHand(new ItemStack(Material.POINTED_DRIPSTONE));
+        assertTrue(sneakRightClick(player, cart).isCancelled(), "前置：同一辆车可以重新放上方块");
+        server.getScheduler().performTicks(2);
+        assertEquals(4, type.ticks.get(), "重新放上的方块要能把停下的循环叫起来");
+    }
+
     @Test
     void cooldownsFollowTheWorldsGameTime() {
         api.registerCartType(extension, new DripstoneCart());

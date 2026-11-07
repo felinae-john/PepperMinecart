@@ -125,7 +125,7 @@ api.registerCartType(this, new DripstoneCart());
 | `canTakeOff` | 是否允许取下；返回 false 时这次点击交给原版 |
 | `takeOff` | 取下时交给玩家的物品（默认：矿车上的方块物品） |
 | `onDestroyed` | 矿车被摧毁（不含区块卸载），默认掉落方块物品 |
-| `onTick` / `onMove` | 每 tick / 矿车移动时 |
+| `onTick` / `onMove` | 每 tick / 矿车移动时。tick 循环按需启停：没有任何类型覆写 `onTick` 时它根本不跑 |
 | `allowsPassengers` | 是否允许乘坐（默认 false） |
 | `displayBlock` | 矿车上显示的方块；返回 null 保持原版外观 |
 | `nativeBlock` | 原版矿车天然载着的方块（如箱子矿车 → 箱子），让未经插件的原版矿车也能取下 |
