@@ -7,12 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import ltd.pepper.pepperminecart.api.CartType;
 import ltd.pepper.pepperminecart.api.ManagedCart;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Minecart;
 import org.bukkit.entity.minecart.RideableMinecart;
+import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.junit.jupiter.api.Test;
@@ -62,6 +65,44 @@ class TakeOffTest extends CartTestSupport {
     }
 
     @Test
+    void nestedClickDuringDeliveryCannotTakeTheSameBlockTwice() {
+        setConfig("take-off-mode", "DROP");
+        PlayerMock player = newPlayer();
+        PlayerMock other = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.STONE);
+        AtomicBoolean nested = new AtomicBoolean();
+        listen(ItemSpawnEvent.class, event -> {
+            if (nested.compareAndSet(false, true)) {
+                sneakRightClick(other, cart);
+            }
+        });
+
+        sneakRightClick(player, cart);
+
+        assertTrue(nested.get());
+        assertEquals(1, droppedItems(Material.STONE).size());
+        assertNull(api.getCart(cart));
+    }
+
+    @Test
+    void removingTheCartDuringDeliveryDoesNotDuplicateTheDrop() {
+        setConfig("take-off-mode", "DROP");
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.STONE);
+        AtomicBoolean removed = new AtomicBoolean();
+        listen(ItemSpawnEvent.class, event -> {
+            if (removed.compareAndSet(false, true)) {
+                cart.remove();
+            }
+        });
+
+        sneakRightClick(player, cart);
+
+        assertFalse(cart.isValid());
+        assertEquals(1, droppedItems(Material.STONE).size());
+    }
+
+    @Test
     void cancelledDeliveryKeepsTheBlockOnTheCart() {
         setConfig("take-off-mode", "DROP");
         PlayerMock player = newPlayer();
@@ -108,6 +149,56 @@ class TakeOffTest extends CartTestSupport {
         assertEquals(Material.STONE, managed(cart).blockItem().getType(), "没交付出去的部分必须回到矿车上");
         assertEquals(3, managed(cart).blockItem().getAmount(), "回到矿车上的是未交付的那 3 个，不能多也不能少");
         assertTrue(droppedItems(Material.STONE).isEmpty(), "掉落被取消，地上不该有石头");
+
+        player.getInventory().setItem(1, null);
+        sneakRightClick(player, cart);
+        assertEquals(67, countInInventory(player, Material.STONE), "重试只能补齐剩余的 3 个");
+        assertNull(api.getCart(cart));
+    }
+
+    @Test
+    void partialDeliveryOfNonBlockRewardCannotBeUsedAndRetriesCleanly() {
+        AtomicInteger rewards = new AtomicInteger();
+        api.registerCartType(MockBukkit.createMockPlugin("gem-reward"), new CartType() {
+            @Override
+            public NamespacedKey id() {
+                return new NamespacedKey("gem", "reward");
+            }
+
+            @Override
+            public Set<Material> blocks() {
+                return Set.of(Material.DIAMOND_ORE);
+            }
+
+            @Override
+            public boolean onUse(ManagedCart cart, org.bukkit.entity.Player player) {
+                throw new AssertionError("待交付奖励状态不该再触发原类型的 onUse");
+            }
+
+            @Override
+            public ItemStack takeOff(ManagedCart cart) {
+                rewards.incrementAndGet();
+                return new ItemStack(Material.DIAMOND, 2);
+            }
+        });
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.DIAMOND_ORE);
+        setConfig("take-off-mode", "DROP");
+        Runnable allowDrops = listen(ItemSpawnEvent.class, event -> event.setCancelled(true));
+
+        sneakRightClick(player, cart);
+
+        assertEquals(1, rewards.get());
+        assertEquals(Material.DIAMOND, managed(cart).blockType());
+        assertTrue(rightClick(player, cart).isCancelled(), "待交付状态下右键不打开界面也不坐车");
+
+        allowDrops.run();
+        setConfig("take-off-mode", "INVENTORY");
+        sneakRightClick(player, cart);
+
+        assertEquals(1, rewards.get(), "重试直接交付暂存奖励，不再二次调用 takeOff");
+        assertEquals(2, countInInventory(player, Material.DIAMOND));
+        assertNull(api.getCart(cart));
     }
 
     @Test

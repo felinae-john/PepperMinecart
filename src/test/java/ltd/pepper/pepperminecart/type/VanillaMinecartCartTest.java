@@ -50,6 +50,22 @@ class VanillaMinecartCartTest extends TypeTestSupport {
     }
 
     @Test
+    void retryingOnAnAlreadyConvertedCartKeepsContentsAndDoesNotSpawnAnotherCart() {
+        StorageMinecart crafted = world.spawn(cartLocation(), StorageMinecart.class);
+        crafted.getInventory().setItem(2, new ItemStack(Material.DIAMOND, 3));
+        InMemoryCart cart = new InMemoryCart(crafted, type, null);
+
+        ItemStack firstAttempt = type.takeOff(cart);
+        Minecart restored = cart.minecart();
+        cart.setBlockItem(firstAttempt);
+        ItemStack retry = type.takeOff(cart);
+
+        assertEquals(restored, cart.minecart());
+        assertEquals(3, count(BlockItems.contents(retry), Material.DIAMOND));
+        assertEquals(new ItemStack(Material.DIAMOND, 3), BlockItems.contents(retry)[2]);
+    }
+
+    @Test
     void furnaceBecomesAFurnaceMinecart() {
         InMemoryCart cart = new InMemoryCart(spawnCart(), type, new ItemStack(Material.FURNACE));
 

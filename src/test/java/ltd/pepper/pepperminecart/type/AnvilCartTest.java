@@ -121,12 +121,12 @@ class AnvilCartTest extends TypeTestSupport {
     @Test
     void brokenAnvilDropsWhenConfigured() {
         AnvilCart type = anvil(Map.of("anvil-damage.chance-per-use", 1.0, "anvil-damage.drop-on-break", true));
-        openAnvilCart(type, Material.DAMAGED_ANVIL);
+        InMemoryCart cart = openAnvilCart(type, Material.DAMAGED_ANVIL);
 
         clickResult(type, true);
 
-        assertEquals(1, world.getEntitiesByClass(Item.class).stream()
-                .filter(item -> item.getItemStack().getType() == Material.DAMAGED_ANVIL).count());
+        assertEquals(1, cart.drops.stream().filter(item -> item.getType() == Material.DAMAGED_ANVIL).count());
+        assertNull(cart.blockItem());
     }
 
     private AnvilView anvilView() {

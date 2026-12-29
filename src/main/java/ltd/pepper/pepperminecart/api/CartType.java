@@ -79,7 +79,7 @@ public interface CartType {
      */
     default void onDestroyed(ManagedCart cart, EntityRemoveEvent.Cause cause) {
         ItemStack block = cart.blockItem();
-        if (block != null) {
+        if (block != null && !block.isEmpty()) {
             // 矿车已经没了，掉落被取消时无处可留，只能尽力而为（不能像其他调用点那样回滚）
             cart.dropItem(block);
         }
@@ -100,10 +100,14 @@ public interface CartType {
 
     /**
      * 矿车上显示的方块；返回 null 表示保持矿车的原版外观（例如箱子矿车自己会画出箱子）。
-     * 默认显示方块物品本身，物品带有方块状态（{@code minecraft:block_state}）时一并沿用，与原版放置方块一致。
+     * 默认显示方块物品本身，物品带有方块状态（{@code minecraft:block_state}）时一并沿用，与原版放置方块一致；
+     * 非方块物品（例如自定义取下奖励）返回 null。
      */
     default @Nullable BlockData displayBlock(ItemStack blockItem) {
         Material material = blockItem.getType();
+        if (!material.isBlock()) {
+            return null;
+        }
         if (blockItem.getItemMeta() instanceof BlockDataMeta meta && meta.hasBlockData()) {
             return meta.getBlockData(material);
         }

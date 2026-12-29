@@ -25,6 +25,7 @@ public final class CartData {
 
     private static final NamespacedKey TYPE = new NamespacedKey(NAMESPACE, "cart-type");
     private static final NamespacedKey BLOCK_ITEM = new NamespacedKey(NAMESPACE, "item");
+    private static final NamespacedKey PARTIAL_DELIVERY = new NamespacedKey(NAMESPACE, "partial-delivery");
 
     private CartData() {
     }
@@ -35,7 +36,11 @@ public final class CartData {
 
     /** 矿车类型 id；未受管或 id 已损坏时返回 null。 */
     public static @Nullable NamespacedKey type(Minecart minecart) {
-        String id = minecart.getPersistentDataContainer().get(TYPE, PersistentDataType.STRING);
+        PersistentDataContainer data = minecart.getPersistentDataContainer();
+        if (!data.has(TYPE, PersistentDataType.STRING)) {
+            return null;
+        }
+        String id = data.get(TYPE, PersistentDataType.STRING);
         return id == null ? null : NamespacedKey.fromString(id);
     }
 
@@ -56,6 +61,15 @@ public final class CartData {
 
     static void setBlockItem(Minecart minecart, ItemStack blockItem) {
         minecart.getPersistentDataContainer().set(BLOCK_ITEM, PersistentDataType.BYTE_ARRAY, blockItem.serializeAsBytes());
+    }
+
+    /** 部分交付后，item 就是尚欠的物品，重试时不可再让类型重新计算奖励。 */
+    static void markPartialDelivery(Minecart minecart) {
+        minecart.getPersistentDataContainer().set(PARTIAL_DELIVERY, PersistentDataType.BYTE, (byte) 1);
+    }
+
+    static boolean hasPartialDelivery(Minecart minecart) {
+        return minecart.getPersistentDataContainer().has(PARTIAL_DELIVERY, PersistentDataType.BYTE);
     }
 
     /** 删除插件自己的数据，以及类型命名空间下的数据（类型自己写在矿车上的冷却、状态等）。 */

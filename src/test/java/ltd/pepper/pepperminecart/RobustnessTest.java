@@ -16,6 +16,7 @@ import ltd.pepper.pepperminecart.api.CartType;
 import ltd.pepper.pepperminecart.api.ManagedCart;
 import ltd.pepper.pepperminecart.type.ContainerCart;
 import ltd.pepper.pepperminecart.type.PlainBlockCart;
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Minecart;
@@ -55,6 +56,15 @@ class RobustnessTest extends CartTestSupport {
     }
 
     @Test
+    void wrongPrimitiveTypeDoesNotMakeCartStateUnreadable() {
+        Minecart cart = placeOnNewCart(newPlayer(), Material.GRINDSTONE);
+        cart.getPersistentDataContainer().set(TYPE_KEY, PersistentDataType.INTEGER, 9);
+
+        assertEquals(PlainBlockCart.ID, managed(cart).type().id());
+        assertEquals(Material.GRINDSTONE, managed(cart).blockType());
+    }
+
+    @Test
     void unreadableBlockItemDoesNotBreakTheCart() {
         PlayerMock player = newPlayer();
         Minecart cart = placeOnNewCart(player, Material.GRINDSTONE);
@@ -80,6 +90,92 @@ class RobustnessTest extends CartTestSupport {
         assertDoesNotThrow(() -> server.getScheduler().performTicks(2), "一个类型抛异常不能让整条 tick 任务被取消");
 
         assertTrue(healthyTicks.get() > 0, "另一辆矿车的 onTick 必须照常执行");
+    }
+
+    @Test
+    void rollbackUsesGameModeAtConsumptionEvenIfCallbackChangesIt() {
+        api.registerCartType(plugin, new ThrowingOnPlacedCart() {
+            @Override
+            public void onPlaced(ManagedCart cart, Player player) {
+                player.setGameMode(GameMode.CREATIVE);
+                super.onPlaced(cart, player);
+            }
+        });
+        PlayerMock player = newPlayer();
+        player.getInventory().setItemInMainHand(new ItemStack(Material.BEEHIVE));
+        RideableMinecart cart = spawnCart();
+        sneakRightClick(player, cart);
+        assertNull(api.getCart(cart));
+        assertEquals(1, countInInventory(player, Material.BEEHIVE));
+    }
+
+    @Test
+    void creativePlacementNeverRefundsAnUnconsumedBlock() {
+        api.registerCartType(plugin, new ThrowingOnPlacedCart() {
+            @Override
+            public void onPlaced(ManagedCart cart, Player player) {
+                player.setGameMode(GameMode.SURVIVAL);
+                player.getInventory().setItemInMainHand(new ItemStack(Material.DIAMOND));
+                super.onPlaced(cart, player);
+            }
+        });
+        PlayerMock player = newPlayer();
+        player.setGameMode(GameMode.CREATIVE);
+        player.getInventory().setItemInMainHand(new ItemStack(Material.BEEHIVE));
+        RideableMinecart cart = spawnCart();
+
+        sneakRightClick(player, cart);
+
+        assertNull(api.getCart(cart));
+        assertEquals(1, countInInventory(player, Material.DIAMOND));
+        assertEquals(0, countInInventory(player, Material.BEEHIVE));
+        assertTrue(droppedItems(Material.BEEHIVE).isEmpty());
+    }
+
+    @Test
+    void failedPlacementAfterConversionRestoresAnEmptyRideableCart() {
+        api.registerCartType(plugin, new ThrowingOnPlacedCart() {
+            @Override
+            public void onPlaced(ManagedCart cart, Player player) {
+                cart.convertTo(HopperMinecart.class).getInventory().setItem(0, new ItemStack(Material.DIAMOND));
+                super.onPlaced(cart, player);
+            }
+        });
+        PlayerMock player = newPlayer();
+        RideableMinecart original = spawnCart();
+        original.addScoreboardTag("keep");
+        player.getInventory().setItemInMainHand(new ItemStack(Material.BEEHIVE));
+
+        sneakRightClick(player, original);
+
+        Minecart restored = onlyMinecart();
+        assertTrue(restored instanceof RideableMinecart);
+        assertTrue(restored.getScoreboardTags().contains("keep"));
+        assertNull(api.getCart(restored));
+        assertFalse(showsBlock(restored));
+        assertEquals(1, countInInventory(player, Material.BEEHIVE));
+        assertTrue(droppedItems(Material.BEEHIVE).isEmpty());
+        assertTrue(droppedItems(Material.DIAMOND).isEmpty());
+    }
+
+    @Test
+    void destructionDuringFailedPlacementDoesNotAlsoRefundTheItem() {
+        api.registerCartType(plugin, new ThrowingOnPlacedCart() {
+            @Override
+            public void onPlaced(ManagedCart cart, Player player) {
+                cart.minecart().remove();
+                super.onPlaced(cart, player);
+            }
+        });
+        PlayerMock player = newPlayer();
+        player.getInventory().setItemInMainHand(new ItemStack(Material.BEEHIVE));
+        RideableMinecart cart = spawnCart();
+
+        sneakRightClick(player, cart);
+
+        assertFalse(cart.isValid());
+        assertEquals(1, droppedItems(Material.BEEHIVE).size());
+        assertEquals(0, countInInventory(player, Material.BEEHIVE));
     }
 
     @Test
@@ -372,7 +468,7 @@ class RobustnessTest extends CartTestSupport {
     }
 
     /** onPlaced 必抛的类型：用来验证放置事务会把矿车与物品都恢复原样。 */
-    static final class ThrowingOnPlacedCart implements CartType {
+    static class ThrowingOnPlacedCart implements CartType {
         @Override
         public NamespacedKey id() {
             return new NamespacedKey("broken", "throwing-placed");

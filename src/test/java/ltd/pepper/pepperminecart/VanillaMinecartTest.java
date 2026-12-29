@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import ltd.pepper.pepperminecart.type.VanillaMinecartCart;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameRule;
@@ -16,6 +17,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Minecart;
 import org.bukkit.entity.minecart.StorageMinecart;
 import org.bukkit.event.entity.EntityRemoveEvent.Cause;
+import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.junit.jupiter.api.Test;
@@ -86,6 +88,37 @@ class VanillaMinecartTest extends CartTestSupport {
 
         assertEquals(EntityType.MINECART, onlyMinecart().getType());
         assertEquals(3, diamondsInside(findInInventory(player, Material.CHEST)));
+    }
+
+    @Test
+    void cancelledDeliveryFromCraftedCartCanBeRetried() {
+        PlayerMock player = newPlayer();
+        StorageMinecart crafted = world.spawn(cartLocation(), StorageMinecart.class);
+        crafted.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 3));
+        setConfig("take-off-mode", "DROP");
+        AtomicReference<ItemStack> attempted = new AtomicReference<>();
+        Runnable allowDrops = listen(ItemSpawnEvent.class, event -> {
+            attempted.set(event.getEntity().getItemStack().clone());
+            event.setCancelled(true);
+        });
+
+        sneakRightClick(player, crafted);
+
+        Minecart restored = onlyMinecart();
+        assertEquals(EntityType.MINECART, restored.getType());
+        assertEquals(Material.CHEST, managed(restored).blockType());
+        assertTrue(showsBlock(restored));
+        assertTrue(droppedItems(Material.CHEST).isEmpty());
+        assertEquals(3, diamondsInside(attempted.get()));
+        // MockBukkit 的字节序列化不保留容器内容，按相同的往返结果验证 PDC 写回。
+        ItemStack roundTripped = ItemStack.deserializeBytes(attempted.get().serializeAsBytes());
+        assertEquals(roundTripped, managed(restored).blockItem());
+        allowDrops.run();
+        setConfig("take-off-mode", "INVENTORY");
+        sneakRightClick(player, restored);
+        assertEquals(1, countInInventory(player, Material.CHEST));
+        assertEquals(roundTripped, findInInventory(player, Material.CHEST));
+        assertNull(api.getCart(restored));
     }
 
     @Test

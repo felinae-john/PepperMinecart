@@ -1,9 +1,11 @@
 package ltd.pepper.pepperminecart.cart;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -53,6 +55,10 @@ public final class CartManager implements PepperMinecartAPI {
 
     /** 已加载的受管矿车，只用来分发 {@link CartType#onTick}。 */
     private final Map<UUID, Minecart> loadedCarts = new HashMap<>();
+    /** Bukkit 会在一次交互中同步派发保护、关界面和生成物品等事件。 */
+    private final Set<UUID> interacting = new HashSet<>();
+    /** 交付物品的生成事件可能移除矿车；此时不能再由销毁路径掉落一次。 */
+    private final Set<UUID> delivering = new HashSet<>();
     private @Nullable BukkitTask tickTask;
 
     public CartManager(Plugin plugin, PluginConfig config, CartRegistry registry, CartMenus menus,
@@ -111,6 +117,26 @@ public final class CartManager implements PepperMinecartAPI {
         return null;
     }
 
+    /** 同一辆车的同步嵌套点击不能重复扣除或交付，其他矿车不受影响。 */
+    boolean interact(Player player, Minecart minecart) {
+        UUID id = minecart.getUniqueId();
+        if (!minecart.isValid() || delivering.contains(id) || !interacting.add(id)) {
+            return true;
+        }
+        try {
+            ManagedCartImpl cart = find(minecart);
+            if (!player.isSneaking()) {
+                return cart != null && use(player, cart);
+            }
+            if (cart == null) {
+                cart = findVanillaCart(minecart);
+            }
+            return cart == null ? place(player, minecart) : takeOff(player, cart);
+        } finally {
+            interacting.remove(id);
+        }
+    }
+
     // ---- 放上方块 ----
 
     /**
@@ -118,7 +144,7 @@ public final class CartManager implements PepperMinecartAPI {
      *
      * @return 这次交互是否由本插件处理（处理了就取消原版交互）
      */
-    boolean place(Player player, Minecart minecart) {
+    private boolean place(Player player, Minecart minecart) {
         ItemStack hand = player.getInventory().getItemInMainHand().clone();
         Material material = hand.getType();
         if (!canCarryBlock(minecart) || material.isAir() || !material.isBlock() || !config.isBlockAllowed(material)) {
@@ -126,41 +152,48 @@ public final class CartManager implements PepperMinecartAPI {
         }
         ItemStack block = hand.asOne();
         CartType type = Objects.requireNonNullElse(registry.forBlock(material), defaultType);
-        if (!type.canPlace(player, block) || protection.denyPlace(player, minecart.getLocation())) {
+        Location location = minecart.getLocation();
+        if (!type.canPlace(player, block) || protection.denyPlace(player, location, minecart, material)) {
             return false;
+        }
+        // 保护事件可能同步修改主手或矿车，不能用旧快照覆盖回调的改动。
+        if (!stillAt(minecart, location) || !canCarryBlock(minecart)
+                || Objects.requireNonNullElse(registry.forBlock(material), defaultType) != type
+                || !hand.equals(player.getInventory().getItemInMainHand())) {
+            return true;
         }
         if (!cooldown.tryUse(player)) {
             return true; // 合法但点得太快：吞掉这次点击
         }
 
-        ItemStack remainder = consumeOne(player, hand);
-        ManagedCartImpl cart = null;
+        boolean consumed = player.getGameMode() != GameMode.CREATIVE;
+        ItemStack remainder = consumed ? consumeOne(player, hand) : null;
+        ManagedCartImpl cart = new ManagedCartImpl(this, minecart, type);
         try {
             CartData.write(minecart, type.id(), block);
-            cart = new ManagedCartImpl(this, minecart, type);
             cart.showBlock(block);
             track(minecart);
             type.onPlaced(cart, player);
         } catch (RuntimeException e) {
-            // 放上方块是一次事务：任何一步出错都要把物品还给玩家、把矿车恢复原样
-            if (cart != null) {
-                if (cart.minecart() != minecart) {
-                    // 类型已经把原矿车替换成了新实体（例如箱子矿车）：新实体与它的库存都是这一步的产物，
-                    // 必须一起清掉。只清 PDC 会留下「物品已还给玩家 + 世界里多出一辆装着同样内容的矿车」
-                    if (cart.minecart() instanceof InventoryHolder holder) {
-                        holder.getInventory().clear();
-                    }
-                    cart.removeBlock();
-                    cart.minecart().remove();
-                } else {
-                    cart.removeBlock();
-                }
-            } else {
-                CartData.clear(minecart, type.id().getNamespace());
-                minecart.setDisplayBlockData(null);
-                untrack(minecart);
+            if (!cart.minecart().isValid()) {
+                // 移除事件已负责掉落或随区块保存，此处不能再退款或清除存档。
+                plugin.getLogger().log(Level.WARNING, "放置回调出错，矿车已移除，跳过退款", e);
+                return true;
             }
-            refundHand(player, hand, remainder);
+            try {
+                if (!(cart.minecart() instanceof RideableMinecart)) {
+                    // 转换已经移除了旧车。换回普通车，清空新库存，同时保留车名、标签等数据。
+                    cart.convertTo(RideableMinecart.class);
+                }
+                cart.removeBlock();
+            } catch (RuntimeException rollbackFailure) {
+                e.addSuppressed(rollbackFailure);
+                plugin.getLogger().log(Level.WARNING, "放置失败且无法还原空矿车，保留现有矿车和方块", e);
+                return true;
+            }
+            if (consumed) {
+                refundHand(player, hand, remainder);
+            }
             plugin.getLogger().log(Level.WARNING, "放置方块到矿车 " + minecart.getUniqueId() + " 时出错，已回滚", e);
             return false;
         }
@@ -169,6 +202,18 @@ public final class CartManager implements PepperMinecartAPI {
             playBlockSound(cart.minecart().getLocation(), block, true);
         }
         return true;
+    }
+
+    /** 保护判定的粒度是世界和方块坐标。回调中跨格移动后需要重新交互。 */
+    private static boolean stillAt(Minecart minecart, Location checked) {
+        if (!minecart.isValid()) {
+            return false;
+        }
+        Location now = minecart.getLocation();
+        return now.getWorld() == checked.getWorld()
+                && now.getBlockX() == checked.getBlockX()
+                && now.getBlockY() == checked.getBlockY()
+                && now.getBlockZ() == checked.getBlockZ();
     }
 
     /** 只有空着的普通矿车能放方块：没有乘客，也没有别的插件或地图设置的显示方块。 */
@@ -185,15 +230,12 @@ public final class CartManager implements PepperMinecartAPI {
     }
 
     /**
-     * 与原版放置方块一致：创造模式不消耗物品。
+     * 从主手扣除一个方块。调用方只在需要消耗物品时调用。
      *
      * @return 扣除之后玩家主手剩下的东西（{@code null} 表示用完了），放置事务失败时用来判断
      *         主手是否还是扣除后的样子
      */
     private static @Nullable ItemStack consumeOne(Player player, ItemStack hand) {
-        if (player.getGameMode() == GameMode.CREATIVE) {
-            return hand;
-        }
         ItemStack remainder = hand.getAmount() > 1 ? hand.asQuantity(hand.getAmount() - 1) : null;
         player.getInventory().setItemInMainHand(remainder);
         return remainder;
@@ -204,9 +246,6 @@ public final class CartManager implements PepperMinecartAPI {
      * 此刻手上的东西）；主手已经被别的代码动过，就把这一个方块退到背包，放不下再掉在脚下。
      */
     private static void refundHand(Player player, ItemStack hand, @Nullable ItemStack remainder) {
-        if (player.getGameMode() == GameMode.CREATIVE) {
-            return;
-        }
         ItemStack current = player.getInventory().getItemInMainHand();
         // isSimilar 不比较数量：数量也得一致，才说明主手仍是「扣掉一个之后」的那一摞，
         // 否则别人往这摞里加过东西，按数回写会把多的那部分吞掉
@@ -229,17 +268,44 @@ public final class CartManager implements PepperMinecartAPI {
      *
      * @return 是否取消原版交互
      */
-    boolean use(Player player, ManagedCartImpl cart) {
+    private boolean use(Player player, ManagedCartImpl cart) {
         Minecart minecart = cart.minecart();
+        if (CartData.hasPartialDelivery(minecart)) {
+            return true;
+        }
         if (!(minecart instanceof RideableMinecart)) {
             // 箱子矿车等原版特殊矿车：右键是原版交互，由保护插件自己把关，这里不加判定也不计冷却
             return cart.type().onUse(cart, player);
         }
         // 普通矿车上的方块界面没有对应的原版方块事件，要主动问领地保护
-        if (protection.denyOpenGui(player, minecart.getLocation(), cart.blockType()) || !cooldown.tryUse(player)) {
+        InteractionTarget target = new InteractionTarget(cart);
+        if (protection.denyOpenGui(player, target.location(), target.material())
+                || !target.stillMatches(this, cart) || !cooldown.tryUse(player)) {
             return true;
         }
         return cart.type().onUse(cart, player);
+    }
+
+    /** 关闭容器会写回物品元数据，允许内容更新，但不能取走另一个方块或调用已注销的类型。 */
+    private record InteractionTarget(Minecart entity, Location location, boolean managed,
+                                     @Nullable NamespacedKey typeId, Material material) {
+        InteractionTarget(ManagedCartImpl cart) {
+            this(cart.minecart(), cart.minecart().getLocation(), CartData.isManaged(cart.minecart()),
+                    CartData.type(cart.minecart()), cart.blockType());
+        }
+
+        boolean stillMatches(CartManager manager, ManagedCartImpl cart) {
+            if (entity != cart.minecart() || !stillAt(entity, location)
+                    || managed != CartData.isManaged(entity) || !Objects.equals(typeId, CartData.type(entity))) {
+                return false;
+            }
+            ManagedCartImpl current = managed ? manager.find(entity) : manager.findVanillaCart(entity);
+            return current != null && current.type() == cart.type() && current.blockType() == material;
+        }
+
+        boolean canStillTakeOff(CartManager manager, ManagedCartImpl cart) {
+            return stillMatches(manager, cart) && entity.getPassengers().isEmpty();
+        }
     }
 
     // ---- 取下方块 ----
@@ -249,24 +315,33 @@ public final class CartManager implements PepperMinecartAPI {
      *
      * @return 是否取消原版交互；取下被配置或类型拒绝时返回 false，这次点击交给原版（例如打开箱子矿车的界面）
      */
-    boolean takeOff(Player player, ManagedCartImpl cart) {
+    private boolean takeOff(Player player, ManagedCartImpl cart) {
         Minecart minecart = cart.minecart();
         TakeOffMode mode = config.takeOffMode();
-        if (mode == TakeOffMode.DISABLED || !cart.type().canTakeOff(cart, player)) {
+        if (mode == TakeOffMode.DISABLED) {
+            return false;
+        }
+        InteractionTarget target = new InteractionTarget(cart);
+        if (!CartData.hasPartialDelivery(minecart) && !cart.type().canTakeOff(cart, player)) {
             return false;
         }
         if (!minecart.getPassengers().isEmpty()) {
             player.sendMessage("矿车上有人乘坐，无法取下");
             return true;
         }
-        if (protection.denyTakeOff(player, minecart.getLocation()) || !cooldown.tryUse(player)) {
+        if (protection.denyTakeOff(player, target.location(), minecart, target.material())
+                || !target.canStillTakeOff(this, cart)
+                || !cooldown.tryUse(player)) {
             return true;
         }
 
-        menus.closeAll(minecart); // 先让界面把改动写回矿车，取下的才是最新的方块物品
+        // 关闭界面会同步执行插件回调，写回完成后才能读取最终要取下的物品。
+        if (menus.closeAll(minecart) && !target.canStillTakeOff(this, cart)) {
+            return true;
+        }
         ItemStack block;
         try {
-            block = cart.type().takeOff(cart);
+            block = CartData.hasPartialDelivery(minecart) ? cart.blockItem() : cart.type().takeOff(cart);
         } catch (RuntimeException e) {
             // 取下回调抛异常时不能再往下走：类型可能只做了一半（清空库存、换过实体），
             // 但矿车与它保存的方块物品都还在，保持原样比继续交付安全
@@ -275,33 +350,56 @@ public final class CartManager implements PepperMinecartAPI {
             player.sendMessage("取下矿车方块时出错，矿车保持原样");
             return true;
         }
-        if (block == null) {
-            plugin.getLogger().warning("矿车 " + minecart.getUniqueId() + " 没有可取下的方块物品（数据损坏？），已保持原样");
+        if (block == null || block.isEmpty()) {
+            if (cart.minecart().isValid()) {
+                plugin.getLogger().warning("矿车 " + minecart.getUniqueId() + " 没有可取下的方块物品（数据损坏？），已保持原样");
+            }
             return true;
         }
 
-        Location location = cart.minecart().getLocation();
-        ItemStack undelivered;
-        try {
-            undelivered = deliver(player, block, mode, location);
-        } catch (RuntimeException e) {
-            // 交付本身出错时方块还在手上，整份放回矿车，别丢
-            cart.setBlockItem(block);
-            plugin.getLogger().log(Level.WARNING,
-                    "矿车 " + minecart.getUniqueId() + " 的取下交付抛出异常，方块已放回矿车", e);
-            player.sendMessage("交付矿车方块时出错，方块已放回矿车");
+        // 原版特殊矿车的取下会替换实体，交付阶段使用转换后的矿车。
+        Minecart destination = cart.minecart();
+        if (!destination.isValid()) {
             return true;
+        }
+        Location location = destination.getLocation();
+        ItemStack undelivered;
+        delivering.add(destination.getUniqueId());
+        try {
+            undelivered = deliver(player, block, mode, location, plugin.getLogger(), destination.getUniqueId());
+        } finally {
+            delivering.remove(destination.getUniqueId());
         }
         if (undelivered != null) {
             // 交付被其他插件取消（例如领地插件取消 ItemSpawnEvent）：只把没交付出去的部分放回矿车。
             // 不能拿 takeOff 之前的快照回滚——类型可能已经把内容物掉在地上（容器 DROP 策略），
             // 也可能已经清空实体库存（原版矿车取下），用快照回滚会复制或丢失。
-            cart.setBlockItem(undelivered);
-            plugin.getLogger().warning("矿车 " + minecart.getUniqueId() + " 的取下交付被取消，未交付的部分已放回矿车");
+            if (!destination.isValid()) {
+                plugin.getLogger().warning("交付失败且矿车 " + destination.getUniqueId() + " 已被移除，无法放回 " + undelivered);
+                return true;
+            }
+            if (CartData.isManaged(destination)) {
+                CartData.setBlockItem(destination, undelivered);
+            } else {
+                // 合成的原版车原先没有类型键。只写 item 会留下无法再次取下的空车。
+                CartData.write(destination, cart.type().id(), undelivered);
+                track(destination);
+            }
+            // 一旦进入交付阶段，类型的 takeOff 可能已执行不可逆副作用（如容器 DROP 策略已掉出部分内容、
+            // 原版特殊矿车已转换实体并清空库存）。下次重试直接交付剩余未交付物品，不再重复调用类型的 takeOff。
+            CartData.markPartialDelivery(destination);
+            if (undelivered.getType().isBlock()) {
+                cart.showBlock(undelivered);
+                if (destination != minecart && destination instanceof RideableMinecart && !showsBlock(destination)) {
+                    new ManagedCartImpl(this, destination, defaultType).showBlock(undelivered);
+                }
+            }
+            plugin.getLogger().warning("矿车 " + destination.getUniqueId() + " 交付失败，未交付的部分已放回矿车");
+            player.sendMessage("交付矿车方块失败，未交付的物品已放回矿车");
             return true;
         }
         cart.removeBlock();
-        if (config.soundTakeOff()) {
+        if (config.soundTakeOff() && block.getType().isBlock()) {
             playBlockSound(location, block, false);
         }
         return true;
@@ -313,18 +411,38 @@ public final class CartManager implements PepperMinecartAPI {
      * @return 没能交付出去的部分；全部交付成功时返回 {@code null}。
      *         调用方必须把返回值放回矿车，它是玩家唯一的一份。
      */
-    private static @Nullable ItemStack deliver(Player player, ItemStack item, TakeOffMode mode, Location cartLocation) {
+    private static @Nullable ItemStack deliver(Player player, ItemStack item, TakeOffMode mode, Location cartLocation,
+                                               Logger logger, UUID cartId) {
         // 注意：Paper 的掉落方法即使生成被 ItemSpawnEvent 取消也返回实体、从不返回 null，
         // 只能靠实体是否还有效（被取消时已被 discard）判断
         if (mode != TakeOffMode.INVENTORY) {
-            var dropped = cartLocation.getWorld().dropItemNaturally(cartLocation, item);
-            return dropped != null && dropped.isValid() ? null : item;
+            try {
+                var dropped = cartLocation.getWorld().dropItemNaturally(cartLocation, item);
+                return dropped != null && dropped.isValid() ? null : item;
+            } catch (RuntimeException e) {
+                logger.log(Level.WARNING, "矿车 " + cartId + " 的取下掉落抛出异常", e);
+                return item;
+            }
         }
-        // 与原版 /give 一致：先放进背包，放不下的掉在玩家脚下
+        // 与原版 /give 一致：先放进背包，放不下的掉在玩家脚下。
+        // addItem 已经放进背包的那部分绝不能再计入 undelivered，否则重试时会复制已入包的物品。
         ItemStack undelivered = null;
-        for (ItemStack leftover : player.getInventory().addItem(item).values()) {
-            var dropped = player.getWorld().dropItem(player.getLocation(), leftover);
-            if (dropped != null && dropped.isValid()) {
+        Map<Integer, ItemStack> leftovers;
+        try {
+            leftovers = player.getInventory().addItem(item.clone());
+        } catch (RuntimeException e) {
+            logger.log(Level.WARNING, "矿车 " + cartId + " 的取下入包抛出异常", e);
+            return item;
+        }
+        for (ItemStack leftover : leftovers.values()) {
+            boolean delivered = false;
+            try {
+                var dropped = player.getWorld().dropItem(player.getLocation(), leftover);
+                delivered = dropped != null && dropped.isValid();
+            } catch (RuntimeException e) {
+                logger.log(Level.WARNING, "矿车 " + cartId + " 的取下溢出掉落抛出异常", e);
+            }
+            if (delivered) {
                 continue;
             }
             if (undelivered == null) {
@@ -353,7 +471,12 @@ public final class CartManager implements PepperMinecartAPI {
         }
         menus.closeAll(minecart);
         untrack(minecart);
-        if (cause == EntityRemoveEvent.Cause.UNLOAD || cause == EntityRemoveEvent.Cause.PLAYER_QUIT) {
+        if (cause == EntityRemoveEvent.Cause.UNLOAD || cause == EntityRemoveEvent.Cause.PLAYER_QUIT
+                || delivering.contains(minecart.getUniqueId())) {
+            return;
+        }
+        if (CartData.hasPartialDelivery(minecart)) {
+            defaultType.onDestroyed(cart, cause);
             return;
         }
         cart.type().onDestroyed(cart, cause);
@@ -384,6 +507,10 @@ public final class CartManager implements PepperMinecartAPI {
         if (!replacement.isValid()) {
             // 生成被其他插件取消时实体已经被丢弃，这里没有可清理的东西
             throw new IllegalStateException("无法生成 " + minecartClass.getSimpleName() + "（可能被其他插件取消）");
+        }
+        if (!old.isValid()) {
+            replacement.remove();
+            throw new IllegalStateException("生成替换实体时原矿车已被移除");
         }
         try {
             // 数据要跟着实体走：没有它新实体既不受管、也读不出方块物品
@@ -456,7 +583,7 @@ public final class CartManager implements PepperMinecartAPI {
             return;
         }
         ItemStack block = cart.blockItem();
-        if (block != null && !block.getType().isAir()) {
+        if (block != null && !block.getType().isAir() && block.getType().isBlock()) {
             cart.showBlock(block);
         }
     }
@@ -485,6 +612,9 @@ public final class CartManager implements PepperMinecartAPI {
                 untrack(minecart);
                 continue;
             }
+            if (CartData.hasPartialDelivery(minecart)) {
+                continue;
+            }
             try {
                 cart.type().onTick(cart);
             } catch (RuntimeException e) {
@@ -495,6 +625,9 @@ public final class CartManager implements PepperMinecartAPI {
     }
 
     void onMove(Minecart minecart) {
+        if (CartData.hasPartialDelivery(minecart)) {
+            return;
+        }
         ManagedCartImpl cart = find(minecart);
         if (cart != null) {
             cart.type().onMove(cart);
@@ -508,6 +641,11 @@ public final class CartManager implements PepperMinecartAPI {
 
     void onPluginDisabled(Plugin disabled) {
         registry.unregisterAll(disabled);
+    }
+
+    boolean dropItemFromCart(Minecart minecart, ItemStack item) {
+        var dropped = minecart.getWorld().dropItemNaturally(minecart.getLocation(), item);
+        return dropped != null && dropped.isValid();
     }
 
     // ---- 供 ManagedCartImpl 使用 ----

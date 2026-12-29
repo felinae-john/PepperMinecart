@@ -79,7 +79,7 @@ public class PepperMinecartPlugin extends JavaPlugin {
         logProtectionBackend();
 
         InteractionCooldown cooldown = new InteractionCooldown(config);
-        CartMenus menus = new CartMenus();
+        CartMenus menus = new CartMenus(getLogger());
         this.registry = new CartRegistry(getLogger());
         PlainBlockCart plainBlock = new PlainBlockCart();
         this.carts = new CartManager(this, config, registry, menus, protection, cooldown, plainBlock);
@@ -117,6 +117,7 @@ public class PepperMinecartPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        stopLinkageRecheck();
         if (carts != null) {
             carts.shutdown(); // 关闭所有矿车界面并写回，之后服务器才保存世界
         }

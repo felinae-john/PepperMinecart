@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.function.Consumer;
 import ltd.pepper.pepperminecart.api.ManagedCart;
 import ltd.pepper.pepperminecart.api.PepperMinecartAPI;
 import org.bukkit.Location;
@@ -14,7 +15,9 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.RideableMinecart;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityRemoveEvent;
@@ -119,6 +122,17 @@ abstract class CartTestSupport {
 
     protected void removeCart(Minecart minecart, EntityRemoveEvent.Cause cause) {
         server.getPluginManager().callEvent(new EntityRemoveEvent(minecart, cause));
+    }
+
+    /** 模拟同步事件回调，返回可用于后续重试的注销操作。 */
+    protected <E extends Event> Runnable listen(Class<E> eventClass, Consumer<E> handler) {
+        Listener listener = new Listener() {};
+        server.getPluginManager().registerEvent(eventClass, listener, EventPriority.NORMAL, (ignored, event) -> {
+            if (eventClass.isInstance(event)) {
+                handler.accept(eventClass.cast(event));
+            }
+        }, plugin);
+        return () -> HandlerList.unregisterAll(listener);
     }
 
     /**

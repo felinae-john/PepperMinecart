@@ -64,7 +64,7 @@ public final class AnvilCart implements CartType, Listener {
     @Override
     public boolean onUse(ManagedCart cart, Player player) {
         UUID playerId = player.getUniqueId();
-        if (cart.openMenu(player, MenuType.ANVIL, () -> closed(playerId)) != null) {
+        if (cart.openMenu(player, MenuType.ANVIL, () -> closed(playerId, cart)) != null) {
             opened(player, cart);
         }
         return true;
@@ -74,9 +74,10 @@ public final class AnvilCart implements CartType, Listener {
         openAnvils.put(player.getUniqueId(), cart);
     }
 
-    private void closed(UUID playerId) {
-        openAnvils.remove(playerId);
-        resultClickTicks.remove(playerId);
+    private void closed(UUID playerId, ManagedCart cart) {
+        if (openAnvils.remove(playerId, cart)) {
+            resultClickTicks.remove(playerId);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -125,15 +126,31 @@ public final class AnvilCart implements CartType, Listener {
             cart.setBlockItem(anvil.withType(worn)); // “使用铁砧”的音效原版界面已经播放
             return;
         }
-        // 用坏了：先把损坏的铁砧交出去，成功之后才让方块消失；
-        // 界面在下一 tick 因方块不在了而关闭，与原版一致
+        // 用坏了：若需掉落损坏的铁砧，先把矿车上的方块物品清空（避免 ItemSpawnEvent 同步移除矿车时
+        // 销毁路径读到旧铁砧再掉一份），掉落被取消或抛异常且矿车仍在时再把铁砧写回；
+        // 成功后再移除方块恢复空矿车。界面在下一 tick 因方块不在了而关闭，与原版一致
         Location location = cart.minecart().getLocation();
         if (config.anvilDropOnBreak()) {
-            // Paper 的 dropItemNaturally 即使生成被取消也返回实体，只能靠实体是否还有效判断
-            var dropped = location.getWorld().dropItemNaturally(location, anvil);
-            if (dropped == null || !dropped.isValid()) {
+            cart.setBlockItem(new ItemStack(Material.AIR));
+            boolean dropped;
+            try {
+                dropped = cart.dropItem(anvil);
+            } catch (RuntimeException e) {
+                if (cart.minecart().isValid() && cart.blockType().isAir()) {
+                    cart.setBlockItem(anvil);
+                }
+                logger.warning("铁砧矿车 " + cart.minecart().getUniqueId() + " 报废后的掉落出错，已取消报废");
+                return;
+            }
+            if (!dropped) {
                 // 掉落被其他插件取消：保留铁砧，否则物品会直接消失
+                if (cart.minecart().isValid() && cart.blockType().isAir()) {
+                    cart.setBlockItem(anvil);
+                }
                 logger.warning("铁砧矿车 " + cart.minecart().getUniqueId() + " 报废后的掉落被其他插件取消，已取消报废");
+                return;
+            }
+            if (!cart.minecart().isValid()) {
                 return;
             }
         }

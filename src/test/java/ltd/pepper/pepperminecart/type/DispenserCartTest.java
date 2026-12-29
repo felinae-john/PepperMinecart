@@ -7,6 +7,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import ltd.pepper.pepperminecart.config.TestConfigs;
 import ltd.pepper.pepperminecart.protection.ClaimProtection;
 import ltd.pepper.pepperminecart.protection.ProtectionBackend;
@@ -17,8 +18,12 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.type.RedstoneRail;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.MockBukkit;
 
 class DispenserCartTest extends TypeTestSupport {
 
@@ -70,6 +75,26 @@ class DispenserCartTest extends TypeTestSupport {
         assertEquals(1, droppedCount(Material.ARROW));
         assertEquals(2, count(BlockItems.contents(cart.blockItem()), Material.ARROW), "弹出的那一件从库存中扣除");
         assertTrue(cart.isCoolingDown(new org.bukkit.NamespacedKey("pepperminecart", "dispenser-cooldown")));
+    }
+
+    @Test
+    void cancelledEjectionExposesOnlyTheRemainingStockThenRestoresIt() {
+        DispenserCart type = dispenser();
+        InMemoryCart cart = loadedDispenserOnRail(type, true, new ItemStack(Material.ARROW, 3));
+        AtomicInteger observed = new AtomicInteger(-1);
+        server.getPluginManager().registerEvents(new Listener() {
+            @EventHandler
+            public void onSpawn(ItemSpawnEvent event) {
+                observed.set(count(BlockItems.contents(cart.blockItem()), Material.ARROW));
+                event.setCancelled(true);
+            }
+        }, MockBukkit.createMockPlugin("cancel-ejection"));
+
+        type.onMove(cart);
+
+        assertEquals(2, observed.get());
+        assertEquals(3, count(BlockItems.contents(cart.blockItem()), Material.ARROW));
+        assertEquals(0, droppedCount(Material.ARROW));
     }
 
     @Test

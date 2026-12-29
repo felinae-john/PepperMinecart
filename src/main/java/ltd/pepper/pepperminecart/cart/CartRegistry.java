@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.logging.Logger;
 import ltd.pepper.pepperminecart.api.CartType;
@@ -22,7 +23,7 @@ public final class CartRegistry {
     private static final Set<String> FORBIDDEN_NAMESPACES = Set.of("minecraft", "bukkit");
 
     private final Logger logger;
-    private final Map<NamespacedKey, Registration> byId = new LinkedHashMap<>();
+    private final SequencedMap<NamespacedKey, Registration> byId = new LinkedHashMap<>();
     private final Map<Material, CartType> byBlock = new HashMap<>();
 
     private record Registration(Plugin owner, CartType type, Set<Material> blocks) {
@@ -70,10 +71,18 @@ public final class CartRegistry {
     public void unregister(@Nullable NamespacedKey id) {
         Registration removed = id == null ? null : byId.remove(id);
         if (removed != null) {
-            // 只摘掉这次注册自己声明的方块（注册时的快照），不必扫整张 byBlock。
-            // 两参 remove 还会顺带确认该方块此刻仍属于这个类型：已被别人接管就原样留着。
+            // 只重算仍由该类型接管的方块，按注册顺序恢复最近一个仍在的处理器。
             for (Material block : removed.blocks()) {
-                byBlock.remove(block, removed.type());
+                if (byBlock.get(block) != removed.type()) {
+                    continue;
+                }
+                byBlock.remove(block);
+                for (Registration previous : byId.reversed().values()) {
+                    if (previous.blocks().contains(block)) {
+                        byBlock.put(block, previous.type());
+                        break;
+                    }
+                }
             }
         }
     }

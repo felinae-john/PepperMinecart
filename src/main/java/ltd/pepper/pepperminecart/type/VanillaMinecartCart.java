@@ -91,30 +91,57 @@ public final class VanillaMinecartCart implements CartType {
         Minecart minecart = cart.convertTo(MINECART_FOR_BLOCK.get(block.getType()));
 
         // 箱子、漏斗里装的东西搬进矿车；装不下的（以及熔炉里的东西，熔炉矿车没有库存）掉在原地。
-        // 掉落被其他插件取消时（dropItem 返回 false）把那一件留在方块物品里，别让它既没进矿车
-        // 也没掉出来——取下矿车时玩家还能连同方块一起拿回
+        // 先把方块物品的内容移出并落盘，再逐件处理超额掉落：dropItem 会同步触发 ItemSpawnEvent，
+        // 若外部监听器移除矿车或中途抛异常，销毁/回滚路径不会把已掉在地上的物品再复制一份。
         ItemStack[] contents = BlockItems.contents(block);
         Inventory inventory = minecart instanceof InventoryHolder holder ? holder.getInventory() : null;
-        ItemStack[] kept = new ItemStack[contents.length];
-        boolean anyKept = false;
-        for (int slot = 0; slot < contents.length; slot++) {
-            ItemStack content = contents[slot];
+        if (minecart instanceof CommandMinecart commandMinecart) {
+            commandMinecart.setCommand(BlockItems.command(block));
+        }
+        ItemStack[] remaining = contents.clone();
+        for (int slot = 0; slot < remaining.length; slot++) {
+            ItemStack content = remaining[slot];
             if (content == null || content.isEmpty()) {
                 continue;
             }
             if (inventory != null && slot < inventory.getSize()) {
                 inventory.setItem(slot, content);
-            } else if (!cart.dropItem(content)) {
-                kept[slot] = content;
-                anyKept = true;
+                remaining[slot] = null;
             }
         }
-        if (minecart instanceof CommandMinecart commandMinecart) {
-            commandMinecart.setCommand(BlockItems.command(block));
+        cart.setBlockItem(BlockItems.withContents(block, remaining));
+        boolean anyKept = false;
+        for (int slot = 0; slot < remaining.length; slot++) {
+            ItemStack content = remaining[slot];
+            if (content == null || content.isEmpty()) {
+                continue;
+            }
+            remaining[slot] = null;
+            cart.setBlockItem(BlockItems.withContents(block, remaining));
+            boolean dropped;
+            try {
+                dropped = cart.dropItem(content);
+            } catch (RuntimeException e) {
+                remaining[slot] = content;
+                if (cart.minecart().isValid()) {
+                    cart.setBlockItem(BlockItems.withContents(block, remaining));
+                }
+                throw e;
+            }
+            if (!dropped) {
+                remaining[slot] = content;
+                anyKept = true;
+                if (cart.minecart().isValid()) {
+                    cart.setBlockItem(BlockItems.withContents(block, remaining));
+                }
+            }
+            if (!cart.minecart().isValid()) {
+                return;
+            }
         }
         // 方块物品留作取下时的模板（保留自定义名等）；已装进矿车的内容由原版矿车保管、不再重复保存，
         // 只有没能掉出去的那几件继续留在里面
-        cart.setBlockItem(BlockItems.withContents(block, anyKept ? kept : new ItemStack[0]));
+        cart.setBlockItem(BlockItems.withContents(block, anyKept ? remaining : new ItemStack[0]));
     }
 
     @Override

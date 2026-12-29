@@ -3,6 +3,7 @@ package ltd.pepper.pepperminecart;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import ltd.pepper.pepperminecart.api.CartType;
 import ltd.pepper.pepperminecart.api.ManagedCart;
 import ltd.pepper.pepperminecart.api.event.CartBlockPlaceEvent;
@@ -28,10 +30,9 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.RideableMinecart;
+import org.bukkit.entity.minecart.StorageMinecart;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -48,12 +49,91 @@ class ProtectionIntegrationTest extends CartTestSupport {
 
     /** 模拟一个保护插件：取消所有该类事件。 */
     private void cancelEvery(Class<? extends Event> eventClass) {
-        server.getPluginManager().registerEvent(eventClass, new Listener() {
-        }, EventPriority.NORMAL, (listener, event) -> {
-            if (eventClass.isInstance(event)) {
-                ((Cancellable) event).setCancelled(true);
-            }
-        }, MockBukkit.createMockPlugin("claims"));
+        listen(eventClass, event -> ((Cancellable) event).setCancelled(true));
+    }
+
+    @Test
+    void protectionCallbackChangingHandAbortsPlacement() {
+        PlayerMock player = newPlayer();
+        RideableMinecart cart = spawnCart();
+        player.getInventory().setItemInMainHand(new ItemStack(Material.STONE, 3));
+        listen(BlockPlaceEvent.class, event -> player.getInventory().setItemInMainHand(new ItemStack(Material.DIAMOND)));
+
+        assertTrue(sneakRightClick(player, cart).isCancelled());
+        assertNull(api.getCart(cart));
+        assertEquals(Material.DIAMOND, player.getInventory().getItemInMainHand().getType());
+    }
+
+    @Test
+    void removedCartCannotConsumeAnItemDuringPlacement() {
+        listen(CartBlockPlaceEvent.class, event -> event.getCart().remove());
+        assertPlacementBlocked();
+        assertTrue(world.getEntitiesByClass(Minecart.class).stream().noneMatch(Minecart::isValid));
+    }
+
+    @Test
+    void boardingAnEmptyCartDuringPlacementPreservesTheHand() {
+        PlayerMock rider = newPlayer();
+        listen(CartBlockPlaceEvent.class, event -> event.getCart().addPassenger(rider));
+        assertPlacementBlocked();
+        assertTrue(onlyMinecart().getPassengers().contains(rider));
+    }
+
+    @Test
+    void buildFlagAloneCanDenyPlacement() {
+        listen(BlockPlaceEvent.class, event -> event.setBuild(false));
+        assertPlacementBlocked();
+    }
+
+    @Test
+    void adjacentCartsUseTheClickedEntityForBothProtectionEvents() {
+        PlayerMock player = newPlayer();
+        Minecart first = spawnCart();
+        Minecart second = spawnCart();
+        AtomicReference<Minecart> placed = new AtomicReference<>();
+        AtomicReference<Minecart> taken = new AtomicReference<>();
+        listen(CartBlockPlaceEvent.class, event -> placed.set(event.getCart()));
+        listen(CartBlockTakeOffEvent.class, event -> taken.set(event.getCart()));
+
+        for (Minecart target : List.of(first, second)) {
+            player.getInventory().setItemInMainHand(new ItemStack(Material.STONE));
+            sneakRightClick(player, target);
+            assertSame(target, placed.get());
+            sneakRightClick(player, target);
+            assertSame(target, taken.get());
+        }
+    }
+
+    @Test
+    void protectionEventUsesTheNativeBlockOfACraftedCart() {
+        PlayerMock player = newPlayer();
+        Minecart cart = world.spawn(cartLocation(), StorageMinecart.class);
+        AtomicReference<Material> checked = new AtomicReference<>();
+        listen(CartBlockTakeOffEvent.class, event -> {
+            checked.set(event.getMaterial());
+            event.setCancelled(true);
+        });
+
+        sneakRightClick(player, cart);
+
+        assertEquals(Material.CHEST, checked.get());
+        assertTrue(cart.isValid());
+    }
+
+    @Test
+    void movingToAnotherBlockDuringProtectionCheckAbortsPlacement() {
+        listen(CartBlockPlaceEvent.class, event -> event.getCart().teleport(cartLocation().add(2, 0, 0)));
+        assertPlacementBlocked();
+    }
+
+    @Test
+    void movingToAnotherBlockDuringProtectionCheckAbortsTakeOff() {
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.STONE);
+        listen(BlockBreakEvent.class, event -> cart.teleport(cartLocation().add(2, 0, 0)));
+        sneakRightClick(player, cart);
+        assertEquals(Material.STONE, managed(cart).blockType());
+        assertEquals(0, countInInventory(player, Material.STONE));
     }
 
     @Test
@@ -77,6 +157,49 @@ class ProtectionIntegrationTest extends CartTestSupport {
         sneakRightClick(player, cart);
 
         assertEquals(Material.STONE, managed(cart).blockType());
+    }
+
+    @Test
+    void passengerBoardingDuringProtectionCheckStopsTakeOff() {
+        api.registerCartType(MockBukkit.createMockPlugin("seats"), new TakeOffTest.SeatCart());
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.OAK_STAIRS);
+        PlayerMock passenger = newPlayer();
+        listen(BlockBreakEvent.class, event -> cart.addPassenger(passenger));
+
+        sneakRightClick(player, cart);
+
+        assertTrue(cart.getPassengers().contains(passenger));
+        assertEquals(Material.OAK_STAIRS, managed(cart).blockType());
+        assertEquals(0, countInInventory(player, Material.OAK_STAIRS));
+        assertTrue(droppedItems(Material.OAK_STAIRS).isEmpty());
+    }
+
+    @Test
+    void clearedBlockCannotTriggerAnExtensionReward() {
+        api.registerCartType(plugin, new TakeOffTest.FiveStoneCart());
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.OAK_FENCE);
+        listen(CartBlockTakeOffEvent.class, event -> managed(event.getCart()).removeBlock());
+
+        sneakRightClick(player, cart);
+
+        assertNull(api.getCart(cart));
+        assertEquals(0, countInInventory(player, Material.STONE));
+        assertTrue(droppedItems(Material.STONE).isEmpty());
+    }
+
+    @Test
+    void replacingTypeDuringProtectionCheckAbortsTheOldCallback() {
+        api.registerCartType(plugin, new TakeOffTest.FiveStoneCart());
+        PlayerMock player = newPlayer();
+        Minecart cart = placeOnNewCart(player, Material.OAK_FENCE);
+        listen(BlockBreakEvent.class, event -> api.registerCartType(plugin, new TakeOffTest.FiveStoneCart()));
+
+        sneakRightClick(player, cart);
+
+        assertEquals(Material.OAK_FENCE, managed(cart).blockType());
+        assertEquals(0, countInInventory(player, Material.STONE));
     }
 
     @Test

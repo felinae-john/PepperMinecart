@@ -3,7 +3,9 @@ package ltd.pepper.pepperminecart.protection;
 import java.util.Optional;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 领地保护端口：把「这动作在这个点是否被保护拒绝」抽象成三个无 PepperClaim 依赖的方法，
@@ -35,6 +37,11 @@ public interface ClaimProtection {
      * @return {@code true} = 已拒绝该动作（且提示已由策略发出），调用方应取消动作
      */
     boolean denied(Player player, Location location, String flagId);
+
+    /** 有确切目标时传递原矿车和方块材质。只按坐标判定的后端沿用原来的入口。 */
+    default boolean denied(Player player, Location location, String flagId, @Nullable Minecart cart, Material material) {
+        return denied(player, location, flagId);
+    }
 
     /**
      * 方块材质 → 实际把关的旗标（官方清单：{@code anvil}/{@code table}/{@code loom}/{@code container}/…）。

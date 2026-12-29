@@ -42,16 +42,7 @@ public final class CartListener implements Listener {
             return;
         }
 
-        ManagedCartImpl cart = carts.find(minecart);
-        if (player.isSneaking()) {
-            if (cart == null) {
-                cart = carts.findVanillaCart(minecart);
-            }
-            boolean handled = cart != null ? carts.takeOff(player, cart) : carts.place(player, minecart);
-            if (handled) {
-                event.setCancelled(true);
-            }
-        } else if (cart != null && carts.use(player, cart)) {
+        if (carts.interact(player, minecart)) {
             event.setCancelled(true);
         }
     }

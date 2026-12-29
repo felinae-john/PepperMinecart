@@ -100,8 +100,7 @@ public class ContainerCart implements CartType {
     private void closed(ManagedCart cart, Inventory inventory, Player player) {
         save(cart, inventory);
         boolean lastViewer = inventory.getViewers().stream().allMatch(viewer -> viewer.equals(player));
-        if (lastViewer) {
-            openInventories.remove(cart.minecart().getUniqueId(), inventory);
+        if (lastViewer && openInventories.remove(cart.minecart().getUniqueId(), inventory)) {
             playContainerSound(cart, false);
         }
     }
@@ -119,20 +118,38 @@ public class ContainerCart implements CartType {
     public @Nullable ItemStack takeOff(ManagedCart cart) {
         ItemStack block = cart.blockItem();
         if (block != null && followsPickupPolicy(cart) && config.containerPickupPolicy() == ContainerPickupPolicy.DROP) {
-            ItemStack[] contents = BlockItems.contents(block);
-            for (int slot = 0; slot < contents.length; slot++) {
-                ItemStack content = contents[slot];
+            ItemStack[] remaining = BlockItems.contents(block).clone();
+            for (int slot = 0; slot < remaining.length; slot++) {
+                ItemStack content = remaining[slot];
                 if (content == null || content.isEmpty()) {
                     continue;
                 }
-                if (!cart.dropItem(content)) {
-                    // 有物品掉不出来（掉落被其他插件取消）：把它和后面还没掉出去的留在方块物品里交给玩家；
-                    // 前面已经掉出去的必须从内容里扣掉，否则会复制
-                    ItemStack[] remaining = contents.clone();
-                    for (int done = 0; done < slot; done++) {
-                        remaining[done] = null;
+                // 先扣减并落盘再掉落：dropItem 会同步触发 ItemSpawnEvent，若监听器移除矿车或抛异常，
+                // 销毁路径与重试路径只能看到剩余未掉出的内容，不会重复掉出已落地的那一份
+                remaining[slot] = null;
+                cart.setBlockItem(BlockItems.withContents(block, remaining));
+                boolean dropped;
+                try {
+                    dropped = cart.dropItem(content);
+                } catch (RuntimeException e) {
+                    remaining[slot] = content;
+                    if (cart.minecart().isValid()) {
+                        cart.setBlockItem(BlockItems.withContents(block, remaining));
                     }
-                    return BlockItems.withContents(block, remaining);
+                    throw e;
+                }
+                if (!dropped) {
+                    // 有物品掉不出来（掉落被其他插件取消）：把它和后面还没掉出去的留在方块物品里交给玩家
+                    remaining[slot] = content;
+                    ItemStack updated = BlockItems.withContents(block, remaining);
+                    if (cart.minecart().isValid()) {
+                        cart.setBlockItem(updated);
+                    }
+                    return updated;
+                }
+                if (!cart.minecart().isValid()) {
+                    // 掉落回调里矿车已被移除（移除事件已按剩余内容完成销毁掉落），停止继续掉落
+                    return null;
                 }
             }
             block = BlockItems.withContents(block, new ItemStack[0]);

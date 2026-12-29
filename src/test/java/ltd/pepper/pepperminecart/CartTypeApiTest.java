@@ -261,6 +261,23 @@ class CartTypeApiTest extends CartTestSupport {
     }
 
     @Test
+    void unregisteringAnOverrideRestoresTheMostRecentRemainingHandler() {
+        CartType builtIn = api.getCartTypeForBlock(Material.BARREL);
+        CartType older = typeWith(new NamespacedKey("dripstone", "older"), Material.BARREL);
+        CartType newer = typeWith(new NamespacedKey("dripstone", "newer"), Material.BARREL);
+        api.registerCartType(extension, older);
+        api.registerCartType(extension, newer);
+        assertSame(newer, api.getCartTypeForBlock(Material.BARREL));
+
+        api.unregisterCartType(newer.id());
+        assertSame(older, api.getCartTypeForBlock(Material.BARREL));
+
+        server.getPluginManager().disablePlugin(extension);
+        assertSame(builtIn, api.getCartTypeForBlock(Material.BARREL));
+        assertSame(builtIn, managed(placeOnNewCart(newPlayer(), Material.BARREL)).type());
+    }
+
+    @Test
     void extensionsCanTakeOverABuiltInBlockForNewCarts() {
         PlayerMock player = newPlayer();
         Minecart before = placeOnNewCart(player, Material.BARREL);

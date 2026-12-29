@@ -7,6 +7,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
@@ -67,18 +68,26 @@ public final class ProtectionGateway {
 
     /** 放置方块到矿车。 */
     public boolean denyPlace(Player player, Location location) {
+        return denyPlace(player, location, null, Material.AIR);
+    }
+
+    public boolean denyPlace(Player player, Location location, @Nullable Minecart cart, Material material) {
         if (!respectProtection.getAsBoolean()) {
             return false;
         }
-        return deniedByAny(s -> s.denied(player, location, ClaimProtection.FLAG_PLACE));
+        return deniedByAny(s -> s.denied(player, location, ClaimProtection.FLAG_PLACE, cart, material));
     }
 
     /** 从矿车取下方块。 */
     public boolean denyTakeOff(Player player, Location location) {
+        return denyTakeOff(player, location, null, Material.AIR);
+    }
+
+    public boolean denyTakeOff(Player player, Location location, @Nullable Minecart cart, Material material) {
         if (!respectProtection.getAsBoolean()) {
             return false;
         }
-        return deniedByAny(s -> s.denied(player, location, ClaimProtection.FLAG_DESTROY));
+        return deniedByAny(s -> s.denied(player, location, ClaimProtection.FLAG_DESTROY, cart, material));
     }
 
     /**

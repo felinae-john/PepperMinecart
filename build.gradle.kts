@@ -43,6 +43,7 @@ val pepperLibVersion: String = providers.gradleProperty("pepperLibVersion").get(
 
 tasks {
     processResources {
+        filteringCharset = "UTF-8"
         filesMatching("plugin.yml") {
             expand("version" to pluginVersion)
         }
