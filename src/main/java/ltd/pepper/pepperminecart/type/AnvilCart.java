@@ -5,9 +5,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.logging.Logger;
-import ltd.pepper.pepperminecart.api.CartType;
-import ltd.pepper.pepperminecart.api.ManagedCart;
 import ltd.pepper.pepperminecart.config.PluginConfig;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -28,27 +25,19 @@ import org.bukkit.inventory.MenuType;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 铁砧：右键打开原版铁砧界面；按原版规则，生存模式下每次取走结果都有几率让铁砧受损
- * （铁砧 → 开裂的铁砧 → 损坏的铁砧 → 损毁），几率与开关见 config.yml 的 anvil-damage。
- *
- * <p>原版的受损逻辑写在铁砧方块上（{@code AnvilMenu#onTake} 只在该位置真有铁砧时生效），矿车上没有真方块，
- * 所以由这里按同样的规则执行。“取走结果”的识别方式：玩家点击结果槽后，原版会在同一次点击里清空第一个
- * 输入槽并重新计算结果（触发 {@link PrepareAnvilEvent}），没取走（经验不够、背包满了）则不会清空。</p>
+ * 铁砧：右键打开原版铁砧界面；按原版规则在生存模式下每次取走结果按几率受损，
+ * 报废时直接消失并播放铁砧损毁音效。
  */
 public final class AnvilCart implements CartType, Listener {
 
     public static final NamespacedKey ID = new NamespacedKey("pepperminecart", "anvil");
 
     private final PluginConfig config;
-    private final Logger logger;
-    /** 玩家 → 他正在使用的铁砧矿车。 */
     private final Map<UUID, ManagedCart> openAnvils = new HashMap<>();
-    /** 玩家最近一次点击结果槽的 tick。 */
     private final Map<UUID, Integer> resultClickTicks = new HashMap<>();
 
-    public AnvilCart(PluginConfig config, Logger logger) {
+    public AnvilCart(PluginConfig config) {
         this.config = config;
-        this.logger = logger;
     }
 
     @Override
@@ -111,7 +100,6 @@ public final class AnvilCart implements CartType, Listener {
         }
     }
 
-    /** 原版 {@code AnvilBlock#damage} 的规则；创造模式不会让铁砧受损。 */
     private void resultTaken(ManagedCart cart, Player player) {
         if (!config.anvilDamageEnabled() || player.getGameMode() == GameMode.CREATIVE
                 || ThreadLocalRandom.current().nextDouble() >= config.anvilDamageChance()) {
@@ -123,37 +111,10 @@ public final class AnvilCart implements CartType, Listener {
         }
         Material worn = worn(anvil.getType());
         if (worn != null) {
-            cart.setBlockItem(anvil.withType(worn)); // “使用铁砧”的音效原版界面已经播放
+            cart.setBlockItem(anvil.withType(worn));
             return;
         }
-        // 用坏了：若需掉落损坏的铁砧，先把矿车上的方块物品清空（避免 ItemSpawnEvent 同步移除矿车时
-        // 销毁路径读到旧铁砧再掉一份），掉落被取消或抛异常且矿车仍在时再把铁砧写回；
-        // 成功后再移除方块恢复空矿车。界面在下一 tick 因方块不在了而关闭，与原版一致
         Location location = cart.minecart().getLocation();
-        if (config.anvilDropOnBreak()) {
-            cart.setBlockItem(new ItemStack(Material.AIR));
-            boolean dropped;
-            try {
-                dropped = cart.dropItem(anvil);
-            } catch (RuntimeException e) {
-                if (cart.minecart().isValid() && cart.blockType().isAir()) {
-                    cart.setBlockItem(anvil);
-                }
-                logger.warning("铁砧矿车 " + cart.minecart().getUniqueId() + " 报废后的掉落出错，已取消报废");
-                return;
-            }
-            if (!dropped) {
-                // 掉落被其他插件取消：保留铁砧，否则物品会直接消失
-                if (cart.minecart().isValid() && cart.blockType().isAir()) {
-                    cart.setBlockItem(anvil);
-                }
-                logger.warning("铁砧矿车 " + cart.minecart().getUniqueId() + " 报废后的掉落被其他插件取消，已取消报废");
-                return;
-            }
-            if (!cart.minecart().isValid()) {
-                return;
-            }
-        }
         cart.removeBlock();
         location.getWorld().playSound(location, Sound.BLOCK_ANVIL_DESTROY, SoundCategory.BLOCKS, 1.0F, 1.0F);
     }

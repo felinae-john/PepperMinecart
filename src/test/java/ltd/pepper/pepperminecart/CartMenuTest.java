@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,14 +15,14 @@ import org.bukkit.Material;
 import org.bukkit.entity.Minecart;
 import org.bukkit.event.entity.EntityRemoveEvent.Cause;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.Test;
-import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
-/** 绑定在矿车上的界面：与原版矿车容器一样，矿车不在了、方块没了或人走远了就关闭。 */
+/** 绑定在矿车上的界面：矿车不在了、方块没了或人走远了就关闭。 */
 class CartMenuTest extends CartTestSupport {
 
     private PlayerMock player;
@@ -58,7 +59,7 @@ class CartMenuTest extends CartTestSupport {
         server.getScheduler().performOneTick();
 
         assertNotSame(menu, player.getOpenInventory().getTopInventory());
-        assertEquals(1, closeCalls.get(), "关闭回调恰好一次");
+        assertEquals(1, closeCalls.get());
     }
 
     @Test
@@ -124,23 +125,6 @@ class CartMenuTest extends CartTestSupport {
     }
 
     @Test
-    void passengerBoardingOnCloseStopsTakeOff() {
-        api.registerCartType(MockBukkit.createMockPlugin("seats"), new TakeOffTest.SeatCart());
-        player = newPlayer();
-        cart = placeOnNewCart(player, Material.OAK_STAIRS);
-        PlayerMock other = newPlayer();
-        Inventory inventory = server.createInventory(null, InventoryType.CHEST);
-        assertNotNull(managed(cart).openInventory(player, inventory, () -> cart.addPassenger(player)));
-
-        sneakRightClick(other, cart);
-
-        assertTrue(cart.getPassengers().contains(player));
-        assertEquals(Material.OAK_STAIRS, managed(cart).blockType());
-        assertEquals(0, countInInventory(other, Material.OAK_STAIRS));
-        assertTrue(droppedItems(Material.OAK_STAIRS).isEmpty());
-    }
-
-    @Test
     void closingMayUpdateMetadataButCannotSubstituteAnotherBlock() {
         player = newPlayer();
         cart = placeOnNewCart(player, Material.STONE);
@@ -181,7 +165,7 @@ class CartMenuTest extends CartTestSupport {
 
         assertNotNull(managed(second).openInventory(player, secondMenu, secondCloses::incrementAndGet));
 
-        assertEquals(1, closeCalls.get(), "第一个界面的关闭回调恰好执行一次");
+        assertEquals(1, closeCalls.get());
         assertEquals(0, secondCloses.get());
         player.closeInventory();
         assertEquals(1, closeCalls.get());
@@ -226,7 +210,7 @@ class CartMenuTest extends CartTestSupport {
 
         server.getPluginManager().disablePlugin(plugin);
 
-        assertEquals(1, goodCloses.get(), "一个界面回调抛异常不得阻止其余界面关闭写回");
+        assertEquals(1, goodCloses.get());
     }
 
     @Test
@@ -234,13 +218,13 @@ class CartMenuTest extends CartTestSupport {
         player = newPlayer();
         cart = placeOnNewCart(player, Material.STONE);
         menu = server.createInventory(null, InventoryType.CHEST);
-        listen(org.bukkit.event.inventory.InventoryOpenEvent.class, event -> {
+        listen(InventoryOpenEvent.class, event -> {
             if (event.getInventory() == menu) {
                 cart.remove();
             }
         });
 
-        assertEquals(null, managed(cart).openInventory(player, menu, closeCalls::incrementAndGet));
+        assertNull(managed(cart).openInventory(player, menu, closeCalls::incrementAndGet));
         assertNotSame(menu, player.getOpenInventory().getTopInventory());
         assertEquals(0, closeCalls.get());
     }
@@ -259,15 +243,23 @@ class CartMenuTest extends CartTestSupport {
     }
 
     @Test
-    void forbiddenContainerPolicyKeepsTheBarrelOnTheCart() {
-        setConfig("container-pickup-policy", "FORBIDDEN");
+    void nonEmptyContainerCannotBeTakenOffUntilEmptied() {
         player = newPlayer();
         Minecart barrel = placeOnNewCart(player, Material.BARREL);
+        rightClick(player, barrel);
+        player.getOpenInventory().getTopInventory().setItem(0, new ItemStack(Material.DIAMOND, 2));
 
         sneakRightClick(player, barrel);
 
         assertEquals(Material.BARREL, managed(barrel).blockType());
         assertEquals(0, countInInventory(player, Material.BARREL));
-        assertEquals("容器类方块取下已在配置中禁止", player.nextMessage());
+        assertEquals("容器非空，请先清空后再取下", player.nextMessage());
+
+        player.getOpenInventory().getTopInventory().clear();
+        player.closeInventory();
+        sneakRightClick(player, barrel);
+
+        assertNull(carts.getCart(barrel));
+        assertEquals(1, countInInventory(player, Material.BARREL));
     }
 }

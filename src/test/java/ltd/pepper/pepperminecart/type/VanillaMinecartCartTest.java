@@ -1,5 +1,6 @@
 package ltd.pepper.pepperminecart.type;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -30,9 +31,9 @@ class VanillaMinecartCartTest extends TypeTestSupport {
         type.onPlaced(cart, server.addPlayer());
 
         StorageMinecart chestMinecart = assertInstanceOf(StorageMinecart.class, cart.minecart());
-        assertEquals(new ItemStack(Material.DIAMOND, 5), chestMinecart.getInventory().getItem(0), "槽位保持不变");
+        assertEquals(new ItemStack(Material.DIAMOND, 5), chestMinecart.getInventory().getItem(0));
         assertEquals(new ItemStack(Material.EMERALD, 2), chestMinecart.getInventory().getItem(1));
-        assertTrue(BlockItems.nonEmptyContents(cart.blockItem()).isEmpty(), "内容只保存在矿车里，模板里不重复保存");
+        assertTrue(BlockItems.nonEmptyContents(cart.blockItem()).isEmpty());
     }
 
     @Test
@@ -45,7 +46,7 @@ class VanillaMinecartCartTest extends TypeTestSupport {
         ItemStack chest = type.takeOff(cart);
 
         assertEquals(7, count(BlockItems.contents(chest), Material.GOLD_INGOT));
-        assertTrue(chestMinecart.getInventory().isEmpty(), "旧矿车清空，避免原版移除时再撒一份");
+        assertTrue(chestMinecart.getInventory().isEmpty());
         assertInstanceOf(RideableMinecart.class, cart.minecart());
     }
 
@@ -75,6 +76,21 @@ class VanillaMinecartCartTest extends TypeTestSupport {
     }
 
     @Test
+    void throwingOverflowDropKeepsUndroppedItemInTemplateWithoutAborting() {
+        InMemoryCart cart = new InMemoryCart(spawnCart(), type,
+                containerWith(Material.FURNACE, new ItemStack(Material.COAL, 4), new ItemStack(Material.IRON_ORE, 2)));
+        cart.throwOnDropAttempt(2);
+
+        assertDoesNotThrow(() -> type.onPlaced(cart, server.addPlayer()));
+
+        assertInstanceOf(PoweredMinecart.class, cart.minecart());
+        assertEquals(1, cart.drops.size());
+        assertEquals(Material.COAL, cart.drops.get(0).getType());
+        assertEquals(0, count(BlockItems.contents(cart.blockItem()), Material.COAL), "已落地的物品不得留在模板里");
+        assertEquals(2, count(BlockItems.contents(cart.blockItem()), Material.IRON_ORE), "抛异常未落地的物品应留在模板里");
+    }
+
+    @Test
     void commandTravelsBetweenTheBlockAndTheMinecart() {
         ItemStack commandBlock = new ItemStack(Material.COMMAND_BLOCK);
         BlockStateMeta meta = (BlockStateMeta) commandBlock.getItemMeta();
@@ -97,7 +113,7 @@ class VanillaMinecartCartTest extends TypeTestSupport {
         Minecart chestMinecart = world.spawn(cartLocation(), StorageMinecart.class);
 
         assertEquals(Material.CHEST, type.nativeBlock(chestMinecart).getType());
-        assertNull(type.nativeBlock(spawnCart()), "普通矿车没有天然的方块");
-        assertNull(type.displayBlock(new ItemStack(Material.CHEST)), "原版矿车自己画出方块，不设置显示方块");
+        assertNull(type.nativeBlock(spawnCart()));
+        assertNull(type.displayBlock(new ItemStack(Material.CHEST)));
     }
 }
